@@ -55,5 +55,5 @@ jobs:
       - name: Install Chromium system deps (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - name: Run all four Playwright browser suites
+      - name: Run all six Playwright browser suites
         run: npm run test:browser:all

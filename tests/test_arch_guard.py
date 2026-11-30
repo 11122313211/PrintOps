@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tempfile
 import unittest
 
 from scripts import arch_guard
@@ -23,6 +24,25 @@ class ArchitectureGuardTest(unittest.TestCase):
 
     def test_version_matches_top_level_docs(self):
         self.assertEqual(arch_guard.check_version_consistency(ROOT), [])
+
+    def test_living_docs_have_no_stale_script_refs_or_broken_links(self):
+        self.assertEqual(arch_guard.check_doc_script_references(ROOT), [])
+
+    def test_doc_script_reference_guard_catches_legacy_and_missing_paths(self):
+        with tempfile.TemporaryDirectory(prefix="printops-arch-guard-") as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "dev_check.py").write_text("# stub\n", encoding="utf-8")
+            (root / "README.md").write_text(
+                "Run `python tools/dev_check.py` or `python scripts/ghost.py`.\n"
+                "See [missing](docs/MISSING.md).\n",
+                encoding="utf-8",
+            )
+            errors = arch_guard.check_doc_script_references(root)
+            self.assertEqual(len(errors), 3)
+            self.assertTrue(any("tools/dev_check.py" in e for e in errors))
+            self.assertTrue(any("scripts/ghost.py" in e for e in errors))
+            self.assertTrue(any("docs/MISSING.md" in e for e in errors))
 
     def test_frontend_js_syntax_passes_when_node_present(self):
         errors, _ = arch_guard.check_js_syntax(ROOT)

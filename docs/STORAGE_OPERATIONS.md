@@ -1,6 +1,6 @@
 # 订单存储：一致性备份、保留策略与隔离恢复
 
-本阶段在 `OrderStore` 之外增加运维边界：`storage_policy.StoragePolicy` 定义策略，`storage_backup` 实现 SQLite 备份与校验，`tools/order_backup.py` 提供可执行入口。业务保存、CAS、归档和审计接口不变。其他数据库可继续实现 `OrderStore`，并使用各自的一致性备份机制；本 CLI 只处理 SQLite。
+本阶段在 `OrderStore` 之外增加运维边界：`storage_policy.StoragePolicy` 定义策略，`storage_backup` 实现 SQLite 备份与校验，`scripts/order_backup.py` 提供可执行入口。业务保存、CAS、归档和审计接口不变。其他数据库可继续实现 `OrderStore`，并使用各自的一致性备份机制；本 CLI 只处理 SQLite。
 
 ```text
 正在使用的 SQLite（含 WAL）
@@ -33,10 +33,10 @@
 从仓库根目录执行，以下输出目录须不存在：
 
 ```sh
-python3 tools/order_backup.py --policy docs/examples/storage-policy.example.json create data/agent.sqlite3 --output data/backups/manual-001
-python3 tools/order_backup.py verify data/backups/manual-001
-python3 tools/order_backup.py restore data/backups/manual-001 --destination data/restore-drills/manual-001
-python3 tools/order_backup.py --policy docs/examples/storage-policy.example.json retention-plan
+python3 scripts/order_backup.py --policy docs/examples/storage-policy.example.json create data/agent.sqlite3 --output data/backups/manual-001
+python3 scripts/order_backup.py verify data/backups/manual-001
+python3 scripts/order_backup.py restore data/backups/manual-001 --destination data/restore-drills/manual-001
+python3 scripts/order_backup.py --policy docs/examples/storage-policy.example.json retention-plan
 ```
 
 退出码 0 表示该命令成功，2 表示配置/路径/完整性/版本/恢复失败。`restore` 不能覆盖已有目录，不能指向正在使用的数据库。恢复成功仅证明隔离副本通过检查，不自动切换服务。实际切换须停止写入、核对路径与附件、另行安排切换和回滚。

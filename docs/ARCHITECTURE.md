@@ -31,7 +31,7 @@
 - `dispatch_get` / `dispatch_post`：解析后的 API 契约边界。路由参数转换与 Agent 调用在无网络副作用的纯分发层集中维护，便于回归测试和后续替换 HTTP 框架。
 - `llm_adapter.py`：OpenAI 兼容适配器与 planner。同时支持原生 `tools[].function` / `tool_calls` 和 JSON envelope 两种协议；模型输出只作为候选计划，仍须经过本地白名单校验。
 - `mcp_server.py`：标准库 JSON-RPC stdio MCP server。会话绑定、L0/L1 capability 边界、参数校验与审计；对外只暴露审阅过的 MCP schema，所有执行都回到 `Agent.call_tool()`。
-- `tools/dsh_mcp_launcher.py` / `tools/printops_local_host.py`：受信 launcher 与无 Node/npm/pnpm 的本地 fallback host。launcher 要求由受信宿主提供 session id，不接受 `--allow-any-session`。
+- `scripts/dsh_mcp_launcher.py` / `scripts/printops_local_host.py`：受信 launcher 与无 Node/npm/pnpm 的本地 fallback host。launcher 要求由受信宿主提供 session id，不接受 `--allow-any-session`。
 - `markdown.js`：零依赖 Markdown 渲染器，供对话气泡与输入预览共用；先转义再解析，链接只放行 `http(s)` / `mailto`。
 
 ## 模型协作与本地集成层（v1.1.0）
@@ -62,8 +62,8 @@
 
 ### dsh launcher 与本地 fallback host
 
-- `tools/dsh_mcp_launcher.py` 为一个受信 dsh 会话启动 stdio MCP server。dsh 以 argv 数组启动子进程且不展开 shell 变量，因此 session id 必须由受信宿主提前注入；launcher 刻意不提供 `--allow-any-session`，`--dry-run` 用于检查 profile 应使用的 argv。
-- `tools/printops_local_host.py` 是 dsh 无法安装时的本地 fallback：只用 Python 标准库。它通过同一个 stdio launcher 验证 skill/MCP 契约，再把对话交给确定性 Agent。
+- `scripts/dsh_mcp_launcher.py` 为一个受信 dsh 会话启动 stdio MCP server。dsh 以 argv 数组启动子进程且不展开 shell 变量，因此 session id 必须由受信宿主提前注入；launcher 刻意不提供 `--allow-any-session`，`--dry-run` 用于检查 profile 应使用的 argv。
+- `scripts/printops_local_host.py` 是 dsh 无法安装时的本地 fallback：只用 Python 标准库。它通过同一个 stdio launcher 验证 skill/MCP 契约，再把对话交给确定性 Agent。
 - 两者都只是本地内核的宿主，**不宣称 dsh 运行时存在或正在调用远程模型**。真实 dsh headless、真实模型端到端与 on/off parity 仍是发布门槛（见 `docs/RELEASE_CHECKLIST.md` 门槛 12）。
 
 ## 本地安全模型（v0.11.0 起）
@@ -92,7 +92,7 @@
 
 静态资源由 `printops/web/server.py` 的 `STATIC_FILES` 与受控子目录白名单（`web/js/*.js`、`web/css/*.css`，经 `Path.resolve().relative_to(STATIC_ROOT)` 严格防路径穿越）控制。白名单保存在进程内存中，修改代码后必须重启服务，否则新增资源会返回 404。
 
-知识清单由 `product_knowledge.py` 的 `KNOWLEDGE_MANIFEST` 维护，包含版本、复核日期、来源范围、成品/展开/刀模/包装三维尺寸定义和人工确认策略；1.3.0 起还声明 `reviewCadenceDays`（90 天）与 `nextReviewAt`，`knowledge_review_status()` 据此返回 ok/due/overdue（逾期宽限 30 天）与 rate card 有效期余量，日期可注入便于测试。距复核期达到 due/overdue 时，订单响应在 `validation.risks` 注入提示级 `knowledge_review_due`（距上次复核天数与复核建议），获取失败不影响响应。`tools/knowledge_review.py` 是纯离线复核 CLI：报告复核时效与 rate card 生效窗口、比对品类目录与 rate card 覆盖差集、校验来源描述完整性；结构性不一致退出码 1，仅到期/逾期只警告退出码 0，dev_check 非 `--quick` 路径挂载。`/api/products` 返回完整清单，订单校验、估算、供应商能力匹配和 Agent 会话响应返回 `knowledgeVersion`；供应商静态能力另带 `supplierProfileVersion`。版本元数据用于追溯规则依据，不表示来源具有实时产能、价格或交期保证。
+知识清单由 `product_knowledge.py` 的 `KNOWLEDGE_MANIFEST` 维护，包含版本、复核日期、来源范围、成品/展开/刀模/包装三维尺寸定义和人工确认策略；1.3.0 起还声明 `reviewCadenceDays`（90 天）与 `nextReviewAt`，`knowledge_review_status()` 据此返回 ok/due/overdue（逾期宽限 30 天）与 rate card 有效期余量，日期可注入便于测试。距复核期达到 due/overdue 时，订单响应在 `validation.risks` 注入提示级 `knowledge_review_due`（距上次复核天数与复核建议），获取失败不影响响应。`scripts/knowledge_review.py` 是纯离线复核 CLI：报告复核时效与 rate card 生效窗口、比对品类目录与 rate card 覆盖差集、校验来源描述完整性；结构性不一致退出码 1，仅到期/逾期只警告退出码 0，dev_check 非 `--quick` 路径挂载。`/api/products` 返回完整清单，订单校验、估算、供应商能力匹配和 Agent 会话响应返回 `knowledgeVersion`；供应商静态能力另带 `supplierProfileVersion`。版本元数据用于追溯规则依据，不表示来源具有实时产能、价格或交期保证。
 
 ## 订单数据契约
 

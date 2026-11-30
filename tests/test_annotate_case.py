@@ -7,11 +7,13 @@ the tool itself never writes the corpus file.
 
 import copy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 from scripts import annotate_case
 from printops.domain.order_model import ORDER_DEFAULTS
+from printops.agent.core import Agent, Memory
 
 
 class FakeAgent(annotate_case.Agent):
@@ -70,6 +72,32 @@ class BuildCaseDraftTest(unittest.TestCase):
         source = Path(annotate_case.__file__).read_text(encoding="utf-8")
         self.assertNotIn("eval_cases_real.json\", \"w", source.replace(" ", ""))
         self.assertIn("不读写语料文件", source)
+
+    def test_detect_pii_clues_flags_phone_email_and_contact_markers(self):
+        turns = [
+            "做500张名片，90×54mm，300g铜版纸，双面四色，下周内",
+            "联系人：张三，电话13800138000，邮箱 sales@example.com",
+        ]
+        clues = annotate_case.detect_pii_clues(turns)
+        kinds = {item["kind"] for item in clues}
+        self.assertIn("疑似手机号", kinds)
+        self.assertIn("疑似邮箱", kinds)
+        self.assertIn("疑似联系/单位字段", kinds)
+        self.assertTrue(all(item["turn"] == 2 for item in clues))
+
+    def test_load_session_turns_reads_sqlite_user_messages_in_order(self):
+        with tempfile.TemporaryDirectory(prefix="printops-annotate-ro-") as tmp:
+            db_path = Path(tmp) / "agent.sqlite3"
+            agent = Agent(Memory(db_path), session_id="real-demo-01")
+            agent.chat("做500张名片，成品90×54mm，300g铜版纸")
+            agent.chat("双面四色，下周内交付")
+            turns = annotate_case.load_session_turns(db_path, "real-demo-01")
+            self.assertEqual(turns, [
+                "做500张名片，成品90×54mm，300g铜版纸",
+                "双面四色，下周内交付",
+            ])
+            with self.assertRaises(ValueError):
+                annotate_case.load_session_turns(db_path, "non-existent-session")
 
 
 if __name__ == "__main__":

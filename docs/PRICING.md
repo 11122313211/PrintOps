@@ -73,14 +73,14 @@
 
 `2026.12.01`（schema 3.0）新增：淋膜纸 8500 元/吨 → 8.5 元/kg（杯料按卷筒淋膜纸吨价取中）、无碳纸 6000 元/吨 → 6 元/kg、PVC 板材 16 元/m²（3mm 基准，5mm ×1.6、10mm ×2.2 按厚度近似线性外推）；纸杯容量档用料面积按标准杯型锥面展开估算（250ml≈0.0132 m²、350ml≈0.0165、500ml≈0.0208），联单拼版按 600×400mm 无碳纸大纸每张出 4 个部分，制杯批次开机费 150 元/单，打号与胶头装订按打号机/胶头工序通行量级，展板数量阶梯加工费按开料/裱板分档。全部为 illustrative 人工口径，容量档与拼版参数以供应商确认为准。
 
-知识库与成本表的复核时效由 `product_knowledge.knowledge_review_status()`（周期 90 天，`tools/knowledge_review.py` 报告，dev_check 非 `--quick` 步骤）检查；差集、来源描述缺失或成本表不可读属于结构性问题，复核到期只作警告。
+知识库与成本表的复核时效由 `product_knowledge.knowledge_review_status()`（周期 90 天，`scripts/knowledge_review.py` 报告，dev_check 非 `--quick` 步骤）检查；差集、来源描述缺失或成本表不可读属于结构性问题，复核到期只作警告。
 
 更新表需人工确认来源、明确递增版本，执行计价 golden、数量单调性和类别覆盖测试。禁止把示例参数改名为“实时市场价”或“供应商实价”；`industry-standard-flow` 同样是人工构造口径，只代表“市场通行量级”的工程假设，不是采价结果，任何时候都必须保持 `confidence: illustrative` 与 `isSupplierPrice: false`。
 
 ## 可执行的 CSV 校准导入
 
 ```bash
-python3 tools/calibrate_pricing.py docs/examples/pricing-calibration.example.csv \
+python3 scripts/calibrate_pricing.py docs/examples/pricing-calibration.example.csv \
   --output data/calibration/2026-10-15-draft.json \
   --as-of 2026-10-15 --min-samples 5 --max-age-days 90
 ```

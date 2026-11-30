@@ -42,7 +42,7 @@
 #### 1.3.0 四条主线（已完成）
 
 - ✅ 内核技术债（TD-01/03/04/05）：`chat()` 拆为 `_planner_chat_turn()` + 有序 `INTENT_DISPATCH` 表驱动（7 路由意图 + 1 查询意图，`tests/test_intent_dispatch.py` 新增回归）；询价回退只认活跃状态（`QUOTE_ACTIVE_STATUSES`）；方案条目形状校验与状态项归一化守卫，坏数据自愈不再 500；高版本 state schema 加载 warning + 提示级 `state_version_newer`。
-- ✅ 知识复核与计价重标定：manifest 声明 90 天复核周期与下次复核日，`tools/knowledge_review.py` 离线门禁挂入 dev_check 非 `--quick` 路径；到期在订单响应注入提示级 `knowledge_review_due`；rate card 升版 `2026.11.01`（来源 `industry-standard-flow-2026-10` 全参数人工重推，golden 与算例手工重算），blocked 品类 7 → 3，`pricing_schema` confidence 收紧为枚举 `illustrative`。
+- ✅ 知识复核与计价重标定：manifest 声明 90 天复核周期与下次复核日，`scripts/knowledge_review.py` 离线门禁挂入 dev_check 非 `--quick` 路径；到期在订单响应注入提示级 `knowledge_review_due`；rate card 升版 `2026.11.01`（来源 `industry-standard-flow-2026-10` 全参数人工重推，golden 与算例手工重算），blocked 品类 7 → 3，`pricing_schema` confidence 收紧为枚举 `illustrative`。
 - ✅ 工具调用观测：`tool_call_log` 表持久化（memory 后端为 1000 条有界环）、`GET /api/tools/stats`（四态计数 + avg/p95 nearest-rank + blocked 原因分布，scope: local-only）、设置工具箱统计视图、评测 JSON 报告 `toolReport`。
 - ✅ 前端 UI 债（TD-06/11/19）：四个重绘函数补 `data-field-key` 焦点/选区保持；bootstrap 绑定前一次性元素 ID 存在性断言（缺失汇总 + 顶部横幅）；错误文案单一来源 `PrintOpsJourney.ERROR_TEXTS`。
 
@@ -123,7 +123,7 @@ v1.0.0 汇集 v0.9.x–v0.11.x 的全部代码成果：自然语言建单、可�
 
 ## 系统优化路线图（2026-09 前端统一走查发现）
 
-> 十条优化路径的完整方案、任务卡与测试矩阵见[后续完善开发计划书](DEVELOPMENT_PLAN.md)（总纲 + docs/plan/ 十篇路径 + 四个附录）。
+> 十条优化路径的完整方案、任务卡与测试矩阵见[后续完善开发计划书](archive/DEVELOPMENT_PLAN.md)（总纲 + docs/archive/plan/ 十篇路径 + 四个附录）。
 
 以下为本轮 UI 统一走查时确认的后端议题，按优先级排队；**v0.11.0 已消化 P0 全部与部分 P1/P2**（标 ✅），其余继续排队。
 
@@ -156,7 +156,7 @@ v1.5 计划内两条任务卡已完成并迁入登记册 B.5（证据见趋势�
 
 后续口径：
 
-- **待裁定**：TD-25 估价意图两轨 workflowStage 分歧（规则轨同步置 quote，或确认 call_tool 置态为 planner 轨特有语义——裁定前由 compare_modes KNOWN_DIVERGENCES 台账与差分用例钉住）。
+- **已清零**：TD-25 估价意图两轨 workflowStage 分歧已于 1.6.0 收口（`scripts/compare_modes.py` `KNOWN_DIVERGENCES` 清零，10 组双轨差分用例零等价面分歧）。
 - **可选（不承诺）**：TD-14/15/16 安全硬化（SSRF 窗口、Key 明文存储、静态白名单回归常青）。
 - **待排期**：TD-09 行业风险规则（依赖可溯源来源，V5-02 勘误清单为其提供首批具体条目）、TD-24 perception 子句窗口证据精度。
 - **明确不做**：app.js 模块化拆分（path-02 任务卡仅存档）、流式输出、供应商 sandbox/live 接入（当前无授权，沿用下述原边界）、真实语料与真人走查门槛（组织性阻断，稳定版发布检查按预期失败，见 [RELEASE_CHECKLIST](RELEASE_CHECKLIST.md)；可发布口径为**参考版**层级，市场参考价已封版转季度复核，记录见 `docs/plan/sd2000-price-probe-2026-11-21.md` 与 [市场标定采集模板](plan/market-rate-intake-template.md)）。

@@ -141,7 +141,7 @@ def find_layer_violations(raw_imports: dict[str, list[tuple[int, str]]]) -> list
 
 
 def check_version_consistency(root: Path = ROOT) -> list[str]:
-    """Verify VERSION matches top-level documentation declarations."""
+    """Verify VERSION matches top-level documentation and packaging declarations."""
     errors: list[str] = []
     version_path = root / "VERSION"
     if not version_path.is_file():
@@ -151,6 +151,7 @@ def check_version_consistency(root: Path = ROOT) -> list[str]:
         ("README.md", f"version-{version}-"),
         ("README.en.md", f"version-{version}-"),
         ("docs/RELEASE_CHECKLIST.md", f"`{version}`"),
+        ("pyproject.toml", f'version = "{version}"'),
     )
     for rel_path, expected in checks:
         doc_path = root / rel_path
@@ -160,6 +161,56 @@ def check_version_consistency(root: Path = ROOT) -> list[str]:
         head = "\n".join(doc_path.read_text(encoding="utf-8").splitlines()[:40])
         if expected not in head:
             errors.append(f"{rel_path} 顶部未与 VERSION ({version}) 对齐（缺少 {expected}）")
+    return errors
+
+
+# Living SSOT docs guarded against stale legacy ``tools/*`` paths, missing
+# ``scripts/*`` references, and broken relative Markdown links.
+LIVING_DOCS: tuple[str, ...] = (
+    "README.md",
+    "README.en.md",
+    "CONTRIBUTING.md",
+    "AGENTS.md",
+    "docs/ARCHITECTURE.md",
+    "docs/ROADMAP.md",
+    "docs/RELEASE_CHECKLIST.md",
+    "docs/RELEASING.md",
+    "docs/STORAGE_OPERATIONS.md",
+    "docs/PRICING.md",
+    ".github/workflows/ci.yml",
+)
+_LEGACY_TOOLS_REF_RE = re.compile(r"\btools/([A-Za-z0-9_.-]+\.(?:py|mjs|sh))\b")
+_SCRIPTS_REF_RE = re.compile(r"\bscripts/([A-Za-z0-9_.-]+\.(?:py|mjs|sh))\b")
+_MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)#\s]+)(?:#[^)]+)?\)")
+
+
+def check_doc_script_references(root: Path = ROOT) -> list[str]:
+    """Catch stale legacy tools/ paths, missing scripts/ paths, and broken links in living docs."""
+    errors: list[str] = []
+    scripts_dir = root / "scripts"
+    for rel_path in LIVING_DOCS:
+        doc_path = root / rel_path
+        if not doc_path.is_file():
+            continue
+        for lineno, line in enumerate(doc_path.read_text(encoding="utf-8").splitlines(), 1):
+            for match in _LEGACY_TOOLS_REF_RE.finditer(line):
+                fname = match.group(1)
+                if (scripts_dir / fname).is_file():
+                    errors.append(
+                        f"活文档残留旧脚本路径：{rel_path}:L{lineno} 引用 tools/{fname}（已迁至 scripts/{fname}）"
+                    )
+            for match in _SCRIPTS_REF_RE.finditer(line):
+                fname = match.group(1)
+                if not (scripts_dir / fname).is_file():
+                    errors.append(f"活文档引用了不存在的脚本：{rel_path}:L{lineno} -> scripts/{fname}")
+            if rel_path.endswith(".md"):
+                for match in _MD_LINK_RE.finditer(line):
+                    href = match.group(1).strip()
+                    if not href or href.startswith(("http://", "https://", "mailto:", "file://")):
+                        continue
+                    target = (doc_path.parent / href).resolve()
+                    if not target.exists():
+                        errors.append(f"活文档存在失效相对链接：{rel_path}:L{lineno} -> {href}")
     return errors
 
 
@@ -252,6 +303,7 @@ def main() -> int:
     cycles = find_cycles(graph)
     violations = find_layer_violations(raw_imports)
     version_errors = check_version_consistency(ROOT)
+    doc_ref_errors = check_doc_script_references(ROOT)
     collision_errors = check_namespace_collisions(ROOT)
     esm_errors = check_esm_imports(ROOT)
     css_errors = check_css_braces(ROOT)
@@ -263,6 +315,7 @@ def main() -> int:
     for violation in violations:
         problems.append("发现跨层反向依赖：" + violation)
     problems.extend(version_errors)
+    problems.extend(doc_ref_errors)
     problems.extend(collision_errors)
     problems.extend(esm_errors)
     problems.extend(css_errors)
