@@ -2,7 +2,7 @@
 
 import { DESKTOP_QUERY, actions, appState } from "./store.js";
 import { $, on, showToast } from "./dom.js";
-import { api, apiErrorText } from "./api.js";
+import { api, apiErrorText, fetchLocalAccessToken } from "./api.js";
 import {
   applyLayout, restoreFocusAfterViewportChange, saveLayout, setHighContrast,
   setSidebarCollapsed, syncPaneViewport, updateOrderToggle,
@@ -326,6 +326,44 @@ export function bindEvents() {
     })();
   });
 
+  async function callSettingsApi(path, body, options = {}) {
+    // 设置弹窗运行在浏览器 top-layer，底层主文档的 #operation-error 恢复卡会被遮挡；
+    // 若本地服务重启导致 X-PrintOps-Token 过期（401 UNAUTHORIZED），尝试通过同源首页
+    // 刷新本地令牌并重试一次，避免被误判为远端模型接口故障。
+    try {
+      return await api(path, body, "POST", options);
+    } catch (error) {
+      if (error?.name === "AbortError" || options.signal?.aborted) throw error;
+      if (error?.status !== 401 || error?.code !== "UNAUTHORIZED") throw error;
+      try {
+        await fetchLocalAccessToken(options.signal);
+        PrintOpsJourney.clearFailure();
+      } catch (refreshError) {
+        if (refreshError?.name === "AbortError" || options.signal?.aborted) throw refreshError;
+        const localErr = new Error("本地服务可能已重启，本地访问凭据已失效（并非远端模型故障），请刷新页面后重试");
+        localErr.status = 401;
+        localErr.code = "LOCAL_CREDENTIALS_STALE";
+        localErr.requestId = error.requestId || "";
+        throw localErr;
+      }
+      try {
+        const retried = await api(path, body, "POST", options);
+        PrintOpsJourney.clearFailure();
+        loadToolStats();
+        return retried;
+      } catch (retryError) {
+        if (retryError?.status === 401 && retryError?.code === "UNAUTHORIZED") {
+          const localErr = new Error("本地服务可能已重启，本地访问凭据已失效（并非远端模型故障），请刷新页面后重试");
+          localErr.status = 401;
+          localErr.code = "LOCAL_CREDENTIALS_STALE";
+          localErr.requestId = retryError.requestId || "";
+          throw localErr;
+        }
+        throw retryError;
+      }
+    }
+  }
+
   on("settings-test", "click", async () => {
     const button = $("#settings-test");
     const force = appState.settingsProbeUsedCache;
@@ -349,10 +387,10 @@ export function bindEvents() {
     const controller = new AbortController();
     appState.settingsAbort = controller;
     try {
-      const result = await api("/api/model/test", {
+      const result = await callSettingsApi("/api/model/test", {
         url: $("#settings-url").value.trim(), model: $("#settings-model").value.trim(), key: $("#settings-key").value,
         force,
-      }, "POST", { signal: controller.signal });
+      }, { signal: controller.signal });
       if (controller.signal.aborted) return;
       appState.settingsProbeUsedCache = Boolean(result.test?.cached);
       const presentation = renderModelCapabilities(result.test);
@@ -395,9 +433,9 @@ export function bindEvents() {
       appState.settingsAbort = controller;
       let result;
       try {
-        result = await api("/api/settings", {
+        result = await callSettingsApi("/api/settings", {
           url: $("#settings-url").value.trim(), model: $("#settings-model").value.trim(), key: $("#settings-key").value
-        }, "POST", { signal: controller.signal });
+        }, { signal: controller.signal });
       } finally {
         if (appState.settingsAbort === controller) appState.settingsAbort = null;
       }
@@ -431,7 +469,7 @@ export function bindEvents() {
     const clear = $("#settings-clear");
     clear.disabled = true;
     try {
-      const result = await api("/api/settings", { clear: true });
+      const result = await callSettingsApi("/api/settings", { clear: true });
       renderSettings(result);
       $("#settings-dialog").close();
       showToast("已清空模型配置，继续使用规则模式");

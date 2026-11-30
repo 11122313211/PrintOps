@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - 2026-11-30（维护治理基线、架构防漂移守卫与只读脱敏标注）
+
+1. **维护治理与文档防漂移基线**：新增仓库权威规范 `AGENTS.md`、架构分析报告 `docs/HARNESS_CONTEXT_SPECIALIZATION_ANALYSIS.md` 与行业对齐审计 `docs/PROJECT_ALIGNMENT_AUDIT.md`；清零 11 份核心活文档与 CI 中旧 `tools/` 路径残留及 Markdown 死链。
+2. **架构守卫与打包元数据升级**：`scripts/arch_guard.py` 新增 `check_doc_script_references()` 活文档引用校验与 `pyproject.toml` 版本号一致性校验；`pyproject.toml` 补齐标准 `[build-system]`（`setuptools>=64`）且保持 `dependencies = []` 零运行时依赖。
+3. **本地会话 → 真实评测语料只读导出**：`scripts/annotate_case.py` 新增 `--from-sqlite` + `--session-id` 只读（`?mode=ro`）提取与 `detect_pii_clues()` 脱敏提醒；补齐 `tests/test_arch_guard.py` 与 `tests/test_annotate_case.py` 回归单测。
+4. **设置弹窗本地 401 令牌自动续期**：抽取 `web/js/api.js` 同源 `fetchLocalAccessToken()`，当本地服务重启导致设置弹窗内「测试连接 / 保存 / 清空」遭遇本地 `401 UNAUTHORIZED` 时自动刷新同源令牌并静默重试一次（失败时明确提示本地服务可能已重启、并非远端模型故障），避免弹窗 top-layer 遮挡底层恢复卡片导致误判；新增 `tests/browser_smoke.spec.mjs` 回归用例。
+
 ## v1.6.0 - 2026-11-27（参考版：分层重构、Harness 工作台与三大印刷智能升级）
 
 本版本延续**参考版**层级发布（`--release-gate --tier reference` 退出码 0，稳定版门槛仍因真实语料 0 例与 8 人真人走查待验按预期阻断）。合并收口 v1.5.0 之后的全部安全加固、模块化分层、Harness 工作台与三大印刷智能能力：

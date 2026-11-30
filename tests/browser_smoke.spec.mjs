@@ -394,3 +394,41 @@ test('settings toolbox shows local-only tool-call statistics', async ({page, app
   await expect(summary).toContainText('成功率');
   await expect(summary).toContainText('平均');
 });
+
+test('settings modal refreshes stale local token on 401 and retries transparently', async ({page, appURL}) => {
+  await boot(page, appURL);
+  await page.locator('#settings-button').click();
+  await expect(page.locator('#settings-dialog')).toBeVisible();
+  await page.locator('[data-settings-view="interface"]').click();
+
+  // Simulate a server restart that rotated the per-process access token while
+  // this browser tab stayed open.
+  const originalToken = await page.evaluate(() => {
+    const prev = window.__PRINTOPS_TOKEN__;
+    window.__PRINTOPS_TOKEN__ = 'stale-token-from-restarted-server';
+    return prev;
+  });
+
+  const testStatuses = [];
+  page.on('response', (resp) => {
+    if (new URL(resp.url()).pathname === '/api/settings' && resp.request().method() === 'POST') {
+      testStatuses.push(resp.status());
+    }
+  });
+
+  // Saving empty settings triggers POST /api/settings -> first 401 -> same-origin
+  // token refresh -> automatic retry 200 without blaming the remote model.
+  const retryOk = page.waitForResponse(
+    (resp) => new URL(resp.url()).pathname === '/api/settings' && resp.status() === 200,
+  );
+  await page.locator('#settings-url').fill('');
+  await page.locator('#settings-model').fill('');
+  await page.locator('#settings-save').click();
+  expect((await retryOk).status()).toBe(200);
+  expect(testStatuses).toEqual([401, 200]);
+
+  const refreshedToken = await page.evaluate(() => window.__PRINTOPS_TOKEN__);
+  expect(refreshedToken).toBe(originalToken);
+  await expect(page.locator('#settings-dialog')).toBeHidden();
+  await expect(page.locator('#operation-error')).toBeHidden();
+});
