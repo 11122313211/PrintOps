@@ -15,12 +15,14 @@ import uuid
 from printops.domain.knowledge import (
     field_question,
     field_quick_replies,
+    known_product_spec_keys,
     paper_spec_key,
     parameter_state,
     product_spec_quick_replies,
 )
 from printops.domain.nlu import perceive
 from printops.domain.order_model import (
+    DIMENSION_DEFAULTS,
     MAX_STATE_REVISION,
     RECOMMENDATION_FIELDS,
     _multi_product_info,
@@ -30,6 +32,8 @@ from printops.domain.order_model import (
 )
 from printops.domain.perception_candidates import candidate_evidence, field_candidates
 from printops.domain.units import normalize_dimension
+from printops.llm.plan_validator import register_plan_contract
+from printops.pricing.simulator import ALLOWED_SPEC_OVERRIDE_KEYS, simulate_what_if
 from printops.runtime.deadline import check_deadline
 from printops.supplier.adapters import PLATFORMS
 from printops.tools.registry import validate_order
@@ -48,6 +52,9 @@ from printops.agent.provenance import ProvenanceMixin
 from printops.agent.tool_gateway import ToolGatewayMixin
 
 
+register_plan_contract(dimension_keys=DIMENSION_DEFAULTS, spec_keys_fn=known_product_spec_keys)
+
+
 class Agent(
     ProvenanceMixin,
     PatchEngineMixin,
@@ -58,8 +65,11 @@ class Agent(
 ):
     """Stateful, dependency-free print order agent."""
 
-    def __init__(self, memory: Memory, session_id: str | None = None, planner: Any = None) -> None:
+    def __init__(self, memory: Memory, session_id: str | None = None, planner: Any = None,
+                 on_event: Any = None, on_delta: Any = None) -> None:
         self.memory, self.id, self.planner = memory, session_id or uuid.uuid4().hex[:12], planner
+        self._event_sink = on_event if callable(on_event) else None
+        self._delta_sink = on_delta if callable(on_delta) else None
         self.state = memory.load(self.id)
         # ``rejectedFields`` was added after the original state schema; keep
         # older SQLite sessions readable without requiring a schema bump.
@@ -130,6 +140,12 @@ class Agent(
         self.run_events.append(event)
         if len(self.run_events) > MAX_RUN_EVENTS:
             self.run_events = self.run_events[-MAX_RUN_EVENTS:]
+        sink = getattr(self, "_event_sink", None)
+        if callable(sink):
+            try:
+                sink(deepcopy(event))
+            except Exception:
+                pass
 
     def _finish_run(self, status: str = "completed") -> dict[str, Any] | None:
         if not self.run_id:
@@ -260,6 +276,10 @@ class Agent(
                 return self._result([message])
         if patch is not None and not isinstance(patch, dict):
             patch = {}
+        if not patch and self._is_hypothetical_what_if(text):
+            what_if_result = self._handle_hypothetical_what_if(text, perceived, requested_index if target_supplied else None)
+            if what_if_result is not None:
+                return what_if_result
         items = self.state["order"].get("items")
         active_item = self.state.get("activeItemIndex")
         target_item = (isinstance(items, list) and isinstance(active_item, int)
@@ -305,18 +325,22 @@ class Agent(
             if current and equivalent_denial:
                 target[key] = ""
                 self.state.get("fieldMeta", {}).pop(prefix + key, None)
+                self._record_field_tombstone(prefix + key, current, action="negated")
                 if key == "paper":
                     # The profile parameter mirrors paper; clearing only one
                     # would let normalization restore the removed material.
                     linked = paper_spec_key(target.get("productType"))
                     if linked:
+                        prior_spec = (target.get("productSpecs") or {}).get(linked, "")
                         target.setdefault("productSpecs", {}).pop(linked, None)
                         self.state.get("fieldMeta", {}).pop(prefix + f"productSpecs.{linked}", None)
+                        self._record_field_tombstone(prefix + f"productSpecs.{linked}", prior_spec, action="negated")
                 if key == "size":
                     for dimension, prior in list(target.get("dimensions", {}).items()):
                         if prior == current:
                             target["dimensions"][dimension] = ""
                             self.state.get("fieldMeta", {}).pop(prefix + "dimensions." + dimension, None)
+                            self._record_field_tombstone(prefix + "dimensions." + dimension, prior, action="negated")
                     normalize_order_dimensions(target)
                 self._clear_process_options(active_item if target_item else None)
                 self.state["selectedOption"] = None
@@ -402,6 +426,105 @@ class Agent(
         self._remember("assistant", message)
         self._save()
         return self._result([message], quick, options, tool_result=tool_result)
+
+    @staticmethod
+    def _is_hypothetical_what_if(text: str) -> bool:
+        """Detect read-only hypothetical/What-If cost questions to avoid mutating live orders (A5)."""
+        raw = (text or "").strip()
+        if not raw:
+            return False
+        has_hypothetical = bool(re.search(r"(?:如果|假如|要是|假设|试算|对比一下|测算一下|比较一下)", raw))
+        asks_price_delta = bool(re.search(r"(?:多少钱|多少|便宜|贵多少|差价|划算|费用|价格|成本|单价|总价|省多少)", raw))
+        if not (has_hypothetical and asks_price_delta):
+            return False
+        has_explicit_commit = bool(re.search(r"(?:确定|下单|确认交接|生成交接|直接改|就按)", raw))
+        if has_explicit_commit:
+            return False
+        return True
+
+    def _handle_hypothetical_what_if(
+        self,
+        text: str,
+        perceived: dict[str, Any],
+        explicit_item_index: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Evaluate a read-only What-If simulation without mutating order state or invalidating artifacts."""
+        items = self.state["order"].get("items")
+        has_multi = isinstance(items, list) and len(items) > 1
+        active_index = explicit_item_index if explicit_item_index is not None else self._item_index()
+        if has_multi and active_index is None:
+            return None
+        scoped_order = self._item_order(active_index) if (has_multi and active_index is not None) else self.state["order"]
+        if not isinstance(scoped_order, dict) or not scoped_order.get("productType"):
+            return None
+
+        overrides: dict[str, Any] = {}
+        qty_val = perceived.get("quantityValue")
+        if isinstance(qty_val, (int, float)) and not isinstance(qty_val, bool) and int(qty_val) > 0:
+            overrides["quantity"] = int(qty_val)
+        for key in ("paper", "finishing", "binding", "pages", "printing"):
+            value = perceived.get(key)
+            if isinstance(value, str) and value.strip():
+                overrides[key] = value.strip()
+        raw_specs = perceived.get("productSpecs")
+        if isinstance(raw_specs, dict):
+            spec_overrides = {
+                key: str(val).strip()
+                for key, val in raw_specs.items()
+                if key in ALLOWED_SPEC_OVERRIDE_KEYS and isinstance(val, str) and val.strip()
+            }
+            if spec_overrides:
+                overrides["productSpecs"] = spec_overrides
+
+        try:
+            sim = simulate_what_if(scoped_order, overrides=overrides or None)
+        except ValueError:
+            return None
+
+        base_range = (sim.get("baseline") or {}).get("displayRange") or "待补全参数"
+        sim_range = (sim.get("simulated") or {}).get("displayRange") or "待补全参数"
+        delta = sim.get("delta") or {}
+        message = ""
+        if self.planner and getattr(self.planner, "enabled", False):
+            self.trace.append(f"调用模型（只读试算）：{getattr(self.planner, 'model', '已配置模型')}")
+            compact_sim = {
+                "readOnly": True,
+                "appliedOverrides": sim.get("appliedOverrides"),
+                "baselineRange": base_range,
+                "simulatedRange": sim_range,
+                "delta": delta,
+                "sweetSpot": sim.get("sweetSpot"),
+                "disclaimer": sim.get("disclaimer"),
+            }
+            synthesis = self._ask_planner(
+                text,
+                tool_result={"name": "simulate_what_if", "result": compact_sim},
+                tool_ledger=[{"name": "simulate_what_if", "arguments": overrides, "result": compact_sim, "status": "ok", "round": 1}],
+                allow_tools=False,
+                synthesis=True,
+            )
+            if isinstance(synthesis, dict) and synthesis.get("reply"):
+                message = str(synthesis["reply"]).strip()
+
+        if not message:
+            lines = [f"只读试算对比（未改动当前订单）：当前参考区间 {base_range}，试算条件参考区间 {sim_range}。"]
+            if delta.get("comparable"):
+                lines.append(
+                    f"中位总价差额 {delta.get('midDiff')}（{delta.get('midPct')}%），"
+                    f"折合单价：{delta.get('unitBaseline')} → {delta.get('unitSimulated')}（{delta.get('unitDiffPct')}%）。"
+                )
+            sweet = sim.get("sweetSpot")
+            if isinstance(sweet, dict) and sweet.get("summary"):
+                lines.append(f"量价拐点提示：{sweet['summary']}")
+            lines.append("当前原订单规格、已选方案与预检/询价状态均保持不变；估算仅供参考，不构成供应商正式报价。")
+            message = "\n".join(lines)
+
+        self.trace.append("只读假设试算（原订单未改动）")
+        self._event("simulate", "ok", "已执行只读假设试算，原订单未改动", appliedOverrides=overrides)
+        self._remember("user", text)
+        self._remember("assistant", message)
+        self._save()
+        return self._result([message], tool_result=sim)
 
     def _remember(self, role: str, text: str) -> None:
         message = {"role": role, "text": text}

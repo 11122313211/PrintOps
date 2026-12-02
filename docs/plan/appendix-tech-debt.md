@@ -6,15 +6,11 @@
 
 ## B.1 代码结构与正确性
 
-| 编号 | 位置 | 描述 | 影响 | 归属 | 状态 |
-| --- | --- | --- | --- | --- | --- |
-| TD-24 | perception_candidates.py 子句窗口 | 中文全角标点经 NFKC 展开后子句边界判断被跳过，多产品消息的 fieldMeta evidence quote 常退化为整句 | 依据抽屉原文摘录不够精确 | 待排期（低优先级；证据可追溯性打磨） | 未开始 |
+（当前无未偿条目。）
 
 ## B.2 行为一致性
 
-| 编号 | 位置 | 描述 | 影响 | 归属 | 状态 |
-| --- | --- | --- | --- | --- | --- |
-| TD-09 | product_knowledge.py | 行业风险规则缺口：折页压痕线、深色实底折痕爆裂、专色配置说明（ROADMAP v0.9.x 遗留） | 行业专业性不足 | 待排期（v0.14 知识专项；依赖可溯源来源） | 未开始 |
+（当前无未偿条目。）
 
 ## B.3 运行与安全
 
@@ -33,6 +29,8 @@
 
 | 编号 | 原描述 | 偿还版本 | 备注 |
 | --- | --- | --- | --- |
+| TD-09 | 行业风险规则缺口：折页压痕线、深色实底折痕爆裂、专色配置说明（ROADMAP v0.9.x 遗留） | 1.6.0 后（Unreleased） | `printops/domain/knowledge.py` 新增 `INDUSTRY_RISK_RULES`，`validate_order()` 增加高克重折页压痕裂纹、深色实底折痕爆裂、专色/烫金陷印与印数提示；通过 `scripts/knowledge_review.py` 与单测验证 |
+| TD-24 | perception_candidates.py 子句窗口：中文全角标点经 NFKC 展开后子句边界判断被跳过 | 1.6.0 后（Unreleased） | `printops/domain/perception_candidates.py` 通过 `norm_to_orig` 字符坐标映射保留规范化子句与原文 Span 对齐，解决全角标点消息 evidence quote 退化为整句问题；`test_multi_product_provenance.py` 回归通过 |
 | TD-25 | 估价意图两轨 workflowStage 不一致（规则轨 `_handle_price` 停在 `recommend` vs planner 轨 `call_tool("estimate_price")` 置 `quote`） | 1.5.0 后（Wave 3） | `printops/agent/planner_orchestrator.py` 的 `_handle_price` 对齐 `call_tool("estimate_price")` 置 `clarify`/`quote`；`scripts/compare_modes.py` `KNOWN_DIVERGENCES` 清零，10 组双轨差分用例实现零等价面分歧 |
 | TD-28 | 健壮性低危批：RecursionError 分类×2、SESSION_LOCKS 只增不删、limit=-1 全表加载、日志换行注入、markdown NUL 占位符、rate card 数值无上界、secret_scan 形态缺口、NLU O(n²) | 1.5.0 后 | 四批修复：server.py（RecursionError→400 INVALID_JSON、limit clamp 1~500、锁有界驱逐 in-use 保护、日志\uu 转义，c4a2707）；llm_adapter 十处解析捕获补 RecursionError + pricing_schema 金额 ≤1e6/因子 ≤10 绝对上界（da08000）；markdown 双入口剥 NUL + secret_scan 补 PEM/Stripe/glpat/npm/JWT/LTAI 六形态（0d905b2）；NLU 合并别名正则单趟扫描 + O(n) 消重（实测别名密集文本 0.68→0.02s，e32c5c0）。评测 123 例等价全绿；S9（sessionStorage 明文）与 H6（health 存活探测面）按体检结论记录维持 |
 | TD-27 | 模型请求默认 opener 跟随 3xx 且 Authorization 头跨主机保留、重定向目标不复检私网 | 1.5.0 后 | llm_adapter 导入时进程级安装 _NoRedirect opener：任何 3xx 以 HTTPError 硬失败（不在重试集合）；真实双服务器端到端测试（网关 302 → 目标零命中、错误消息含 302 不含 key）+ 全局 opener 安装断言；ARCHITECTURE SSRF 条目补禁跟随 |

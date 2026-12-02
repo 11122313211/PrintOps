@@ -7,7 +7,16 @@ import math
 from pathlib import Path
 from typing import Any
 
-from printops.domain.knowledge import KNOWLEDGE_MANIFEST, KNOWLEDGE_VERSION, knowledge_review_status, parameter_state
+from printops.domain.knowledge import (
+    KNOWLEDGE_MANIFEST,
+    KNOWLEDGE_VERSION,
+    PRODUCT_SPEC_EXTRAS,
+    PRODUCT_SPEC_QUICK_REPLY_CHOICES,
+    alias_map,
+    knowledge_review_status,
+    parameter_state,
+    profile_for,
+)
 from printops.domain.order_contract import canonical_order, handoff_document, review_contract
 from printops.domain.order_model import (
     DIMENSION_DEFAULTS,
@@ -261,6 +270,131 @@ class ContextProjectorMixin:
                 result[key] = entries
         return result
 
+    @staticmethod
+    def _active_product_schema(product_type: str | None) -> dict[str, Any] | None:
+        """Build a compact (~222B) schema profile for the active product category."""
+        raw = str(product_type or "").strip()
+        if not raw:
+            return None
+        canonical = alias_map().get(raw, raw)
+        profile = profile_for(canonical)
+        params: list[dict[str, Any]] = []
+        for param in profile.get("parameters", []):
+            key = str(param.get("key") or "").strip()
+            if not key:
+                continue
+            entry: dict[str, Any] = {
+                "key": key,
+                "label": str(param.get("label") or key)[:64],
+                "required": bool(param.get("required")),
+            }
+            choices = PRODUCT_SPEC_QUICK_REPLY_CHOICES.get(key)
+            if choices:
+                entry["choices"] = [str(choice[0])[:64] for choice in choices[:6]]
+            params.append(entry)
+        schema: dict[str, Any] = {"productType": canonical, "params": params}
+        extras = sorted(PRODUCT_SPEC_EXTRAS.get(canonical, set()))
+        if extras:
+            schema["extraKeys"] = extras
+        return schema
+
+    @staticmethod
+    def _compact_preflight_summary(preflight: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Collapse stale preflight payloads to one line so old checks do not pollute context."""
+        if not isinstance(preflight, dict):
+            return None
+        if preflight.get("stale"):
+            compact: dict[str, Any] = {"status": "stale", "stale": True}
+            if preflight.get("staleReason"):
+                compact["staleReason"] = str(preflight["staleReason"])[:256]
+            if preflight.get("fileName"):
+                compact["fileName"] = str(preflight["fileName"])[:255]
+            return compact
+        return preflight
+
+    @staticmethod
+    def _compact_options_summary(options: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Project process options to compact summaries without redundant estimate breakdowns."""
+        summaries: list[dict[str, Any]] = []
+        for option in options[:8]:
+            if not isinstance(option, dict):
+                continue
+            entry: dict[str, Any] = {}
+            for key in ("id", "title", "printMode", "paper", "finishing", "binding", "leadTime"):
+                value = option.get(key)
+                if isinstance(value, str) and value.strip():
+                    entry[key] = value.strip()[:128]
+            ref_price = option.get("refPrice") or option.get("estimateRange") or option.get("priceRange")
+            if isinstance(ref_price, str) and ref_price.strip():
+                entry["refPrice"] = ref_price.strip()[:128]
+            elif isinstance(option.get("estimate"), dict):
+                display_range = option["estimate"].get("displayRange")
+                if isinstance(display_range, str) and display_range.strip():
+                    entry["refPrice"] = display_range.strip()[:128]
+            if entry:
+                summaries.append(entry)
+        return summaries
+
+    def _context_memory_signals(self, scoped_order: dict[str, Any], item_index: int | None) -> dict[str, Any]:
+        """Expose cleared/rejected tombstones, pending confirmations, and unresolved conflicts."""
+        signals: dict[str, Any] = {}
+        items = self.state.get("order", {}).get("items")
+        item_id = None
+        if isinstance(item_index, int) and isinstance(items, list) and 0 <= item_index < len(items):
+            if isinstance(items[item_index], dict):
+                item_id = items[item_index].get("itemId")
+        scope_prefix = f"items.{item_id}." if item_id else ""
+
+        tombstones: list[dict[str, Any]] = []
+        for item in (self.state.get("fieldTombstones") or [])[-16:]:
+            if not isinstance(item, dict) or not item.get("field"):
+                continue
+            field = str(item["field"])
+            if scope_prefix and field.startswith("items.") and not field.startswith(scope_prefix):
+                continue
+            entry: dict[str, Any] = {
+                "field": field[len(scope_prefix):] if scope_prefix and field.startswith(scope_prefix) else field,
+                "action": item.get("action", "clear"),
+            }
+            if item.get("value"):
+                entry["priorValue"] = str(item["value"])[:128]
+            tombstones.append(entry)
+        if tombstones:
+            signals["clearedOrRejectedFields"] = tombstones[-12:]
+
+        pending: list[dict[str, Any]] = []
+        for raw_key, meta in sorted((self.state.get("fieldMeta") or {}).items()):
+            key = str(raw_key)
+            if scope_prefix and key.startswith("items.") and not key.startswith(scope_prefix):
+                continue
+            if not scope_prefix and key.startswith("items."):
+                continue
+            if not self._is_production_field(key) or not self._meta_low_confidence(meta):
+                continue
+            pending.append({
+                "field": key[len(scope_prefix):] if scope_prefix and key.startswith(scope_prefix) else key,
+                "value": str(meta.get("value"))[:128],
+                "confidence": meta.get("confidence"),
+            })
+        if pending:
+            signals["pendingConfirmationFields"] = pending[:16]
+
+        conflicts: list[dict[str, Any]] = []
+        for conflict in (self.state.get("conflicts") or [])[-10:]:
+            if not isinstance(conflict, dict) or conflict.get("resolved"):
+                continue
+            cfield = str(conflict.get("field") or "")
+            if scope_prefix and cfield.startswith("items.") and not cfield.startswith(scope_prefix):
+                continue
+            conflicts.append({
+                "field": cfield[len(scope_prefix):] if scope_prefix and cfield.startswith(scope_prefix) else cfield,
+                "previous": str(conflict.get("previous") or "")[:128],
+                "current": str(conflict.get("current") or "")[:128],
+            })
+        if conflicts:
+            signals["activeConflicts"] = conflicts[-8:]
+        return signals
+
     def context_snapshot(self, item_index: int | None = None) -> dict[str, Any]:
         """Return a bounded, read-only context for an MCP/model continuation.
 
@@ -292,6 +426,7 @@ class ContextProjectorMixin:
                 key: deepcopy(quote[key]) for key in ("requestId", "status", "platformId", "itemId", "itemIndex", "createdAt", "updatedAt")
                 if key in quote and isinstance(quote[key], (str, bool, int, float))
             }
+        preflight = self._compact_preflight_summary(self._context_preflight(self.state, selected_item))
         snapshot: dict[str, Any] = {
             "sessionId": self.id,
             "revision": self.state.get("revision", 0),
@@ -301,12 +436,17 @@ class ContextProjectorMixin:
             "selectedOption": selected_option if isinstance(selected_option, str) else None,
             "availableOptions": options,
             "validation": self._context_validation_summary(validation),
-            "preflight": self._context_preflight(self.state, selected_item),
+            "preflight": preflight,
             "supplierCapability": self._context_capability(capability),
             "handoff": handoff_summary,
             "quote": quote_summary,
             "knowledgeVersion": KNOWLEDGE_VERSION,
         }
+        schema = self._active_product_schema(scoped_order.get("productType"))
+        if schema is not None:
+            snapshot["activeProductSchema"] = schema
+        memory_signals = self._context_memory_signals(scoped_order, selected_index)
+        snapshot.update(memory_signals)
         # In a multi-product order with no explicit focus, expose a compact
         # item index list so a model can ask for the right item without seeing
         # every item payload twice.

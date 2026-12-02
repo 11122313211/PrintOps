@@ -31,6 +31,7 @@ from printops.llm.config_store import (
     read_saved_config,
     write_saved_config,
 )
+from printops.llm.plan_validator import register_plan_contract
 from printops.llm.planner import OpenAICompatiblePlanner
 from printops.llm.protocol import PLANNER_PROMPT_VERSION
 from printops.llm.transport import (
@@ -49,5 +50,6 @@ __all__ = [
     "deadline_sleep",
     "normalize_base_url",
     "read_saved_config",
+    "register_plan_contract",
     "write_saved_config",
 ]

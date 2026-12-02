@@ -334,7 +334,7 @@ class PlannerPromptContractTest(unittest.TestCase):
     def test_prompt_version_constant_is_pinned(self) -> None:
         """变更锚：提示词实质变更必须 bump PLANNER_PROMPT_VERSION。"""
         import llm_adapter
-        self.assertEqual(llm_adapter.PLANNER_PROMPT_VERSION, "1")
+        self.assertEqual(llm_adapter.PLANNER_PROMPT_VERSION, "2")
 
     def test_prompt_declares_json_output_shape(self) -> None:
         """契约要素 1：JSON 输出形态（reply/patch/tool 信封与 null 哨兵）。"""

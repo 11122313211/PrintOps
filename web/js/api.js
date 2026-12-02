@@ -3,7 +3,7 @@
 import { appState, actions, responseView } from "./store.js";
 import { $, showToast } from "./dom.js";
 
-export async function api(path, body, method = "POST", options = {}) {
+function prepareApiRequest(path, body, method = "POST") {
   const epoch = appState.viewEpoch;
   const requestSession = body?.sessionId || appState.sessionId;
   const headers = { "Content-Type": "application/json" };
@@ -11,7 +11,7 @@ export async function api(path, body, method = "POST", options = {}) {
   if (method !== "GET" && body?.sessionId === appState.sessionId && Number.isInteger(appState.state.revision) && !["/api/session", "/api/session/context", "/api/pricing/simulate"].includes(path)) {
     body = {...body, expectedRevision: body.expectedRevision ?? appState.state.revision};
   }
-  const scoped = ["/api/chat", "/api/choose", "/api/preflight", "/api/tools/call", "/api/fields"].includes(path);
+  const scoped = ["/api/chat", "/api/chat/stream", "/api/choose", "/api/preflight", "/api/tools/call", "/api/fields"].includes(path);
   if (scoped && body?.itemId == null && body?.itemIndex == null && appState.state.order?.items?.length > 1) {
     body = {...body, itemId: appState.state.order.items[appState.state.activeItemIndex]?.itemId};
   }
@@ -25,16 +25,43 @@ export async function api(path, body, method = "POST", options = {}) {
   }
   if (mutation && appState.orderWritePending) throw new Error("上一项修改正在保存，请稍后继续。");
   if (mutation) body = {...body, operationId: body.operationId || crypto.randomUUID()};
-  const fieldBefore = path === "/api/fields" ? (body.fields || Object.keys(body.values || {})).map(path => {
-    const field = actions.reviewField(path, body.itemId);
-    return {fieldPath: path, label: field.label, value: field.value ?? field.candidateValue ?? null};
+  const fieldBefore = path === "/api/fields" ? (body.fields || Object.keys(body.values || {})).map(fieldPath => {
+    const field = actions.reviewField(fieldPath, body.itemId);
+    return {fieldPath, label: field.label, value: field.value ?? field.candidateValue ?? null};
   }) : [];
   if (mutation) { appState.orderWritePending = true; PrintOpsJourney.saved("正在保存…", "saving"); }
+  return { epoch, requestSession, headers, body, mutation, fieldBefore };
+}
+
+function finalizeApiSuccess(result, ctx) {
+  if (result && typeof result === "object") result[responseView] = ctx.epoch;
+  if (result?.needsReconciliation) {
+    const error = new Error("这次请求已有执行记录，但尚无最终完成回执。请先读取最新订单并核对内容。");
+    error.status = 408; error.code = "OPERATION_RECONCILIATION_REQUIRED";
+    throw error;
+  }
+  if (ctx.mutation && ctx.epoch === appState.viewEpoch && ctx.requestSession === appState.sessionId) {
+    PrintOpsJourney.clearFailure();
+    PrintOpsJourney.saved(appState.storageInfo.persistent ? "已保存到本机" : "仅当前进程保存 · 退出后丢失");
+  }
+  return result;
+}
+
+function handleApiFailure(error, path, ctx) {
+  if (error.name !== "AbortError") {
+    const request = {path, body: structuredClone(ctx.body || {}), method: "POST", conflict: error.status === 409, fieldBefore: ctx.fieldBefore};
+    if (ctx.mutation && (!error.status || error.status >= 500 || error.status === 408)) appState.unresolvedWrites.set(ctx.body.sessionId, {error, request});
+    if (ctx.epoch === appState.viewEpoch) PrintOpsJourney.failure(error, request, recoverOperation);
+  }
+}
+
+export async function api(path, body, method = "POST", options = {}) {
+  const ctx = prepareApiRequest(path, body, method);
   try {
   const response = await fetch(path, {
     method,
-    headers,
-    body: method === "GET" ? undefined : JSON.stringify(body || {}),
+    headers: ctx.headers,
+    body: method === "GET" ? undefined : JSON.stringify(ctx.body || {}),
     signal: options.signal
   });
   if (!response.ok) {
@@ -45,27 +72,97 @@ export async function api(path, body, method = "POST", options = {}) {
     error.requestId = detail.requestId || response.headers.get("X-Request-ID") || "";
     throw error;
   }
-  const result = await response.json();
-  if (result && typeof result === "object") result[responseView] = epoch;
-  if (result.needsReconciliation) {
-    const error = new Error("这次请求已有执行记录，但尚无最终完成回执。请先读取最新订单并核对内容。");
-    error.status = 408; error.code = "OPERATION_RECONCILIATION_REQUIRED";
-    throw error;
-  }
-  if (mutation && epoch === appState.viewEpoch && requestSession === appState.sessionId) {
-    PrintOpsJourney.clearFailure();
-    PrintOpsJourney.saved(appState.storageInfo.persistent ? "已保存到本机" : "仅当前进程保存 · 退出后丢失");
-  }
-  return result;
+  return finalizeApiSuccess(await response.json(), ctx);
   } catch (error) {
     if (error.name !== "AbortError") {
-      const request = {path, body: structuredClone(body || {}), method, conflict: error.status === 409, fieldBefore};
-      if (mutation && (!error.status || error.status >= 500 || error.status === 408)) appState.unresolvedWrites.set(body.sessionId, {error, request});
-      if (epoch === appState.viewEpoch) PrintOpsJourney.failure(error, request, recoverOperation);
+      const request = {path, body: structuredClone(ctx.body || {}), method, conflict: error.status === 409, fieldBefore: ctx.fieldBefore};
+      if (ctx.mutation && (!error.status || error.status >= 500 || error.status === 408)) appState.unresolvedWrites.set(ctx.body.sessionId, {error, request});
+      if (ctx.epoch === appState.viewEpoch) PrintOpsJourney.failure(error, request, recoverOperation);
     }
     throw error;
   } finally {
-    if (mutation) {
+    if (ctx.mutation) {
+      appState.orderWritePending = false;
+      actions.setComposerBusy(appState.isSending || appState.viewLoading);
+    }
+  }
+}
+
+export async function streamChat(body, options = {}) {
+  const path = "/api/chat/stream";
+  const ctx = prepareApiRequest(path, body, "POST");
+  const headers = { ...ctx.headers, Accept: "text/event-stream, application/json" };
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(ctx.body || {}),
+      signal: options.signal,
+    });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      const error = new Error(detail.message || detail.error || `API ${response.status}`);
+      error.code = detail.code;
+      error.status = response.status;
+      error.requestId = detail.requestId || response.headers.get("X-Request-ID") || "";
+      throw error;
+    }
+    const contentType = (response.headers.get("Content-Type") || "").toLowerCase();
+    if (!contentType.includes("text/event-stream") || !response.body?.getReader) {
+      return finalizeApiSuccess(await response.json(), ctx);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let finalResult = null;
+    const dispatchBlock = (block) => {
+      const lines = block.split(/\r?\n/);
+      let eventName = "message";
+      const dataLines = [];
+      for (const line of lines) {
+        if (!line || line.startsWith(":")) continue;
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) return;
+      const parsed = JSON.parse(dataLines.join("\n"));
+      if (eventName === "stage") options.onStage?.(parsed);
+      else if (eventName === "delta") options.onDelta?.(parsed);
+      else if (eventName === "final") finalResult = parsed;
+      else if (eventName === "error") {
+        const err = new Error(parsed?.message || "流式处理未完成");
+        err.code = parsed?.code;
+        err.status = parsed?.status || 500;
+        err.requestId = parsed?.requestId || response.headers.get("X-Request-ID") || "";
+        throw err;
+      }
+    };
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) buffer += decoder.decode(value, { stream: !done });
+      else if (done) buffer += decoder.decode();
+      let sepIndex;
+      while ((sepIndex = buffer.search(/\r?\n\r?\n/)) !== -1) {
+        const match = buffer.slice(sepIndex).match(/^\r?\n\r?\n/);
+        const block = buffer.slice(0, sepIndex);
+        buffer = buffer.slice(sepIndex + (match ? match[0].length : 2));
+        if (block.trim()) dispatchBlock(block);
+      }
+      if (done) break;
+    }
+    if (buffer.trim()) dispatchBlock(buffer);
+    if (!finalResult) {
+      const err = new Error("流式连接提前中断，请核对最新订单状态后重试。");
+      err.code = "STREAM_INCOMPLETE";
+      err.status = 408;
+      throw err;
+    }
+    return finalizeApiSuccess(finalResult, ctx);
+  } catch (error) {
+    handleApiFailure(error, path, ctx);
+    throw error;
+  } finally {
+    if (ctx.mutation) {
       appState.orderWritePending = false;
       actions.setComposerBusy(appState.isSending || appState.viewLoading);
     }

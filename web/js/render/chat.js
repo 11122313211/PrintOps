@@ -2,7 +2,7 @@
 
 import { actions, appState } from "../store.js";
 import { $, isFeedNearBottom, scrollFeedToBottom, showToast } from "../dom.js";
-import { api, apiErrorText } from "../api.js";
+import { api, apiErrorText, streamChat } from "../api.js";
 import { createPendingIndicator, createTurnHarnessNode } from "../harness.js";
 
 export function reportMissingMarkdownRenderer() {
@@ -168,7 +168,32 @@ export async function sendMessage(text, patch) {
   appState.pendingMessage = addPendingMessage();
   const settle = (async () => {
     try {
-      const result = await api("/api/chat", { sessionId: appState.sessionId, text, patch }, "POST", { signal: controller.signal });
+      const useStream = Boolean(appState.llmSettings?.enabled) && !window.__PRINTOPS_NO_STREAM__;
+      const result = useStream
+        ? await streamChat(
+          { sessionId: appState.sessionId, text, patch },
+          {
+            signal: controller.signal,
+            onStage: (stage) => {
+              if (requestSeq !== appState.chatRequestSeq) return;
+              const detail = stage?.tool ? `${stage.detail || "执行工具"}（${stage.tool}）` : (stage?.detail || "");
+              if (detail) {
+                $("#agent-trace").textContent = detail;
+                appState.pendingMessage?.setStage?.(detail);
+              }
+            },
+            onDelta: (delta) => {
+              if (requestSeq !== appState.chatRequestSeq) return;
+              if (delta?.text) appState.pendingMessage?.appendDelta?.(delta.text);
+            },
+          },
+        )
+        : await api(
+          "/api/chat",
+          { sessionId: appState.sessionId, text, patch },
+          "POST",
+          { signal: controller.signal },
+        );
       if (requestSeq !== appState.chatRequestSeq) return;
       removePendingMessage();
       actions.render(result);

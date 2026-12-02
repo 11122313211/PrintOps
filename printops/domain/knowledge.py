@@ -83,6 +83,24 @@ KNOWLEDGE_MANIFEST: dict[str, Any] = {
     },
 }
 
+# TD-09: Traceable industry risk rules surfaced by validate_order().
+INDUSTRY_RISK_RULES: tuple[dict[str, str], ...] = (
+    {
+        "id": "folding_creasing_cracking",
+        "title": "折页压痕线与深色实底折痕爆裂风险",
+        "sourceRef": "common-print-practice",
+        "message": "高克重纸张（≥200g/白卡纸）或满版深色实底折页在折叠处易出现爆裂露白，建议先压痕再折页并考虑覆膜保护。",
+        "suggestion": "包心折/三折内页建议预留 1~2mm 避让；高克重或深色满版请向印厂确认压痕线工艺与覆膜防爆裂。",
+    },
+    {
+        "id": "spot_color_trapping",
+        "title": "专色/烫印通道与套印线宽风险",
+        "sourceRef": "common-print-practice",
+        "message": "专色或金属烫印工艺需单独制版/设专色通道，细线条与反白小字容易出现套印露白或糊版。",
+        "suggestion": "请核对 Pantone 专色号、独立专色通道命名、叠印/陷印（trapping）及烫印最小线宽。",
+    },
+)
+
 # Review cadence for the knowledge base itself.  The manifest records when the
 # knowledge was last human-reviewed; ``knowledge_review_status`` turns that
 # static record into an injectable, testable freshness state.  Version checks

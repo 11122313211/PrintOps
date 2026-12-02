@@ -6,8 +6,19 @@ import math
 import re
 from typing import Any
 
-from printops.domain.order_model import DIMENSION_DEFAULTS
-from printops.domain.knowledge import known_product_spec_keys
+# Decoupled domain plan contract registry: domain/agent registers allowed
+# dimension keys and productSpec key lookup so printops.llm remains domain-free.
+_DIMENSION_KEYS: frozenset[str] = frozenset()
+_SPEC_KEYS_FN: Any = None
+
+
+def register_plan_contract(*, dimension_keys: Any = None, spec_keys_fn: Any = None) -> None:
+    """Register domain dimension and product-spec key providers for plan validation."""
+    global _DIMENSION_KEYS, _SPEC_KEYS_FN
+    if dimension_keys is not None:
+        _DIMENSION_KEYS = frozenset(str(key) for key in dimension_keys if key)
+    if spec_keys_fn is not None:
+        _SPEC_KEYS_FN = spec_keys_fn
 
 
 class PlanValidatorMixin:
@@ -63,7 +74,8 @@ class PlanValidatorMixin:
         return raw.strip()[:cls.MAX_PLAN_META_VERSION]
 
     @classmethod
-    def validate_plan(cls, value: Any, tool_names: set[str] | None = None) -> dict[str, Any] | None:
+    def validate_plan(cls, value: Any, tool_names: set[str] | None = None,
+                      *, plan_contract: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """Normalize the model contract before it can mutate order state or call a tool."""
         if not isinstance(value, dict):
             return None
@@ -77,10 +89,20 @@ class PlanValidatorMixin:
         product_hint = ""
         if isinstance(raw_patch, dict) and isinstance(raw_patch.get("productType"), str):
             product_hint = raw_patch.get("productType", "").strip()
-        allowed_specs = known_product_spec_keys(product_hint or None)
+        dimension_keys = (
+            frozenset(str(k) for k in plan_contract["dimension_keys"] if k)
+            if isinstance(plan_contract, dict) and plan_contract.get("dimension_keys") is not None
+            else _DIMENSION_KEYS
+        )
+        spec_keys_fn = (
+            plan_contract["spec_keys_fn"]
+            if isinstance(plan_contract, dict) and callable(plan_contract.get("spec_keys_fn"))
+            else _SPEC_KEYS_FN
+        )
+        allowed_specs = set(spec_keys_fn(product_hint or None)) if callable(spec_keys_fn) else set()
         # Dimension aliases are accepted by the Agent's canonical dimensions
         # gateway even though they are not product-specific catalog questions.
-        allowed_specs.update(DIMENSION_DEFAULTS)
+        allowed_specs.update(dimension_keys)
         if isinstance(raw_patch, dict):
             for raw_key, item in raw_patch.items():
                 # JSON object names are strings, but custom planner adapters
@@ -135,7 +157,7 @@ class PlanValidatorMixin:
                             continue
                         name = raw_name.strip()
                         field_name = f"dimensions.{name}"[:256]
-                        if name not in DIMENSION_DEFAULTS:
+                        if name not in dimension_keys:
                             rejected_fields.append(field_name)
                             continue
                         if raw_value is None:

@@ -10,13 +10,23 @@ import unicodedata
 
 def field_candidates(text, patch, confidence, scope="order"):
     records = []
-    mentions = _find_product_mentions(text)
+    source_text = text or ""
+    normalized = unicodedata.normalize("NFKC", source_text)
+    mentions = _find_product_mentions(source_text)
+    # Map NFKC offsets back onto the original utterance so Chinese full-width
+    # punctuation (，；、) still splits multi-product clauses accurately (TD-24).
+    norm_to_orig: list[int] = []
+    for orig_index, char in enumerate(source_text):
+        norm_len = len(unicodedata.normalize("NFKC", char))
+        norm_to_orig.extend([orig_index] * max(norm_len, 1))
+    norm_to_orig.append(len(source_text))
     boundaries = [0]
-    if unicodedata.normalize("NFKC", text) == text:
-        for previous, following in zip(mentions, mentions[1:]):
-            separators = list(re.finditer(r"[，,;；、]|以及|和|另做|另外", text[previous[2]:following[1]]))
-            boundaries.append(previous[2] + separators[-1].end() if separators else following[1])
-    boundaries.append(len(text))
+    for previous, following in zip(mentions, mentions[1:]):
+        separators = list(re.finditer(r"[,;、，；]|以及|和|另做|另外", normalized[previous[2]:following[1]]))
+        norm_boundary = previous[2] + separators[-1].end() if separators else following[1]
+        norm_boundary = max(0, min(norm_boundary, len(norm_to_orig) - 1))
+        boundaries.append(norm_to_orig[norm_boundary])
+    boundaries.append(len(source_text))
     def visit(values, prefix="", left=0, right=None):
         right = len(text) if right is None else right
         for key, value in values.items():

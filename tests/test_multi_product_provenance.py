@@ -129,6 +129,15 @@ class MultiProductProvenanceTest(unittest.TestCase):
         for key in ('paper', 'quantity', 'quantityValue', 'quantityUnit', 'size'):
             self.assertNotIn(key, meta, key)
 
+    def test_fullwidth_chinese_punctuation_keeps_evidence_per_clause(self):
+        """TD-24: 中文全角标点经 NFKC 展开后仍须精确切分多产品子句证据窗口。"""
+        result = self.agent.chat('做500张名片（90×54mm），以及1000张海报，海报A2')
+        meta = result['fieldMeta']
+        card_size_quote = meta['items.item-1.size']['evidence']['quote']
+        poster_size_quote = meta['items.item-2.size']['evidence']['quote']
+        self.assertNotIn('海报', card_size_quote)
+        self.assertNotIn('名片', poster_size_quote)
+
 
 if __name__ == '__main__':
     unittest.main()

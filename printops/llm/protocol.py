@@ -8,7 +8,7 @@ import re
 from typing import Any
 
 # Prompt contract anchor (TD-08). Bump when modifying planner system prompts.
-PLANNER_PROMPT_VERSION = "1"
+PLANNER_PROMPT_VERSION = "2"
 
 
 class ProtocolMixin:
@@ -296,6 +296,35 @@ class ProtocolMixin:
             if isinstance(choices, list) and choices and isinstance(choices[0], dict):
                 return str(choices[0].get("text") or "")
         return ""
+
+    @staticmethod
+    def _extract_usage(result: Any) -> dict[str, int]:
+        """Extract bounded non-negative token counters from Chat Completions or Responses payloads."""
+        if not isinstance(result, dict):
+            return {}
+        usage = result.get("usage")
+        if not isinstance(usage, dict):
+            return {}
+
+        def _nonneg_int(val: Any) -> int | None:
+            if isinstance(val, bool) or not isinstance(val, (int, float)):
+                return None
+            num = int(val)
+            return num if num >= 0 else None
+
+        prompt = _nonneg_int(usage.get("prompt_tokens", usage.get("input_tokens")))
+        completion = _nonneg_int(usage.get("completion_tokens", usage.get("output_tokens")))
+        total = _nonneg_int(usage.get("total_tokens"))
+        if total is None and prompt is not None and completion is not None:
+            total = prompt + completion
+        extracted: dict[str, int] = {}
+        if prompt is not None:
+            extracted["promptTokens"] = prompt
+        if completion is not None:
+            extracted["completionTokens"] = completion
+        if total is not None:
+            extracted["totalTokens"] = total
+        return extracted
 
     @staticmethod
     def _parse_plan(content: str) -> dict[str, Any] | None:

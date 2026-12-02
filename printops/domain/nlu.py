@@ -101,7 +101,10 @@ def _valid_product_mention(text, start, end, alias):
     if alias.isascii() and ((start and text[start - 1].isascii() and text[start - 1].isalnum())
                              or (end < len(text) and text[end].isascii() and text[end].isalpha())):
         return False
-    return not re.search(rf"{NEGATION}\s*$", text[max(0, start - 6):start])
+    return not re.search(
+        rf"(?:算了\s*)?(?:不要|不需要|无需|不用|去掉|取消|不是|别|不做|不印|换掉|不)\s*(?:再)?\s*(?:做|印|制作)?\s*$",
+        text[max(0, start - 10):start],
+    )
 
 
 def perceive(text: str, allow_multi: bool = True, product_hint: str = "") -> tuple[dict[str, Any], dict[str, float]]:

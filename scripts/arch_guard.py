@@ -20,7 +20,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# (source_suffix_or_name, forbidden_target_prefixes)
+# (source_suffix_or_prefix, forbidden_target_prefixes)
 FORBIDDEN_EDGES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("product_knowledge", ("pricing_engine", "printops.pricing")),
     ("printops.domain.knowledge", ("pricing_engine", "printops.pricing")),
@@ -30,6 +30,8 @@ FORBIDDEN_EDGES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("printops.domain.order_contract", ("tools", "printops.tools")),
     ("supplier_adapters", ("supplier_connectors", "printops.supplier.connectors")),
     ("printops.supplier.adapters", ("supplier_connectors", "printops.supplier.connectors")),
+    ("printops.llm", ("printops.domain", "printops.pricing", "printops.supplier", "printops.tools")),
+    ("llm_adapter", ("printops.domain", "printops.pricing", "printops.supplier", "printops.tools")),
 )
 
 
@@ -131,12 +133,17 @@ def find_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
 def find_layer_violations(raw_imports: dict[str, list[tuple[int, str]]]) -> list[str]:
     """Detect forbidden cross-layer import edges."""
     violations: list[str] = []
-    for mod, forbidden_targets in FORBIDDEN_EDGES:
-        for lineno, target in raw_imports.get(mod, []):
-            for prefix in forbidden_targets:
-                if target == prefix or target.startswith(prefix + "."):
-                    violations.append(f"{mod} (L{lineno}) -> {target}")
-                    break
+    for source_rule, forbidden_targets in FORBIDDEN_EDGES:
+        matched_mods = [
+            mod for mod in raw_imports
+            if mod == source_rule or mod.startswith(source_rule + ".")
+        ]
+        for mod in matched_mods:
+            for lineno, target in raw_imports.get(mod, []):
+                for prefix in forbidden_targets:
+                    if target == prefix or target.startswith(prefix + "."):
+                        violations.append(f"{mod} (L{lineno}) -> {target}")
+                        break
     return sorted(set(violations))
 
 
@@ -178,6 +185,7 @@ LIVING_DOCS: tuple[str, ...] = (
     "docs/STORAGE_OPERATIONS.md",
     "docs/PRICING.md",
     ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
 )
 _LEGACY_TOOLS_REF_RE = re.compile(r"\btools/([A-Za-z0-9_.-]+\.(?:py|mjs|sh))\b")
 _SCRIPTS_REF_RE = re.compile(r"\bscripts/([A-Za-z0-9_.-]+\.(?:py|mjs|sh))\b")

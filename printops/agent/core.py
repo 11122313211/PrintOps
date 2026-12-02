@@ -28,7 +28,7 @@ from printops.agent.memory import (
     RevisionConflictError,
     WORKFLOW_LABELS,
 )
-from printops.domain.knowledge import KNOWLEDGE_MANIFEST, KNOWLEDGE_VERSION
+from printops.domain.knowledge import KNOWLEDGE_MANIFEST, KNOWLEDGE_VERSION, known_product_spec_keys
 from printops.domain.nlu import perceive
 from printops.domain.order_model import (
     DEFAULT_QUANTITY_UNITS,
@@ -48,6 +48,7 @@ from printops.domain.order_model import (
     parse_quantity,
     required_order_keys,
 )
+from printops.llm.plan_validator import register_plan_contract
 from printops.supplier.adapters import (
     ADAPTERS,
     PLATFORMS,
@@ -70,3 +71,5 @@ from printops.tools.registry import (
     request_supplier_quote,
     validate_order,
 )
+
+register_plan_contract(dimension_keys=DIMENSION_DEFAULTS, spec_keys_fn=known_product_spec_keys)

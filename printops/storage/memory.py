@@ -7,9 +7,9 @@ import threading
 import uuid
 from typing import Any
 from printops.storage.contract import (STORE_CONTRACT_VERSION, StoreConflictError, TOOL_CALL_LOG_LIMIT,
-                              aggregate_tool_calls, change_event, json_text, message_delta,
-                              normalize_tool_call_entry, prepare_record, summary, timestamp,
-                              tool_stats_cutoff)
+                               aggregate_llm_calls, aggregate_tool_calls, change_event, json_text,
+                               message_delta, normalize_llm_call_entry, normalize_tool_call_entry,
+                               prepare_record, summary, timestamp, tool_stats_cutoff)
 
 
 class InMemoryOrderStore:
@@ -23,6 +23,7 @@ class InMemoryOrderStore:
         # Bounded telemetry ring: the same cap the SQLite table would hold in
         # aggregate, so an ephemeral deployment cannot grow without bound.
         self._tool_calls: deque[dict[str, Any]] = deque(maxlen=TOOL_CALL_LOG_LIMIT)
+        self._llm_calls: deque[dict[str, Any]] = deque(maxlen=TOOL_CALL_LOG_LIMIT)
 
     def metadata(self) -> dict[str, Any]:
         return {"mode": "memory", "persistent": False, "contractVersion": STORE_CONTRACT_VERSION,
@@ -145,6 +146,18 @@ class InMemoryOrderStore:
             cutoff = tool_stats_cutoff(window_days)
             rows = [dict(row) for row in self._tool_calls if row["created_at"] >= cutoff]
         return aggregate_tool_calls(rows, window_days)
+
+    def record_llm_call(self, entry: dict[str, Any]) -> None:
+        """Append one normalized FinOps LLM telemetry entry to the bounded ring."""
+        record = normalize_llm_call_entry(entry)
+        with self._lock:
+            self._llm_calls.append(record)
+
+    def load_llm_stats(self, window_days: int) -> dict[str, Any]:
+        with self._lock:
+            cutoff = tool_stats_cutoff(window_days)
+            rows = [dict(row) for row in self._llm_calls if row["created_at"] >= cutoff]
+        return aggregate_llm_calls(rows, window_days)
 
     def export_order(self, order_id: str) -> dict[str, Any] | None:
         with self._lock:

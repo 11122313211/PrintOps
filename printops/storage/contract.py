@@ -169,6 +169,99 @@ def aggregate_tool_calls(rows: list[dict[str, Any]], window_days: Any) -> dict[s
                                sorted(blocked_reasons.items(), key=lambda item: (-item[1], item[0]))]}
 
 
+def normalize_llm_call_entry(entry: Any) -> dict[str, Any]:
+    """Normalize one FinOps planner call telemetry entry; never raises."""
+    source = entry if isinstance(entry, dict) else {}
+
+    def _nonneg_int(val: Any) -> int | None:
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            return None
+        num = int(val)
+        return num if num >= 0 else None
+
+    status = str(source.get("status") or "ok")[:32]
+    if status not in {"ok", "error", "timeout"}:
+        status = "error"
+    return {
+        "protocol": str(source.get("protocol") or "unknown")[:64],
+        "model": str(source.get("model") or "")[:128],
+        "status": status,
+        "truncated": bool(source.get("truncated")),
+        "request_bytes": _nonneg_int(source.get("requestBytes", source.get("request_bytes"))) or 0,
+        "latency_ms": _nonneg_int(source.get("latencyMs", source.get("latency_ms"))) or 0,
+        "prompt_tokens": _nonneg_int(source.get("promptTokens", source.get("prompt_tokens"))),
+        "completion_tokens": _nonneg_int(source.get("completionTokens", source.get("completion_tokens"))),
+        "total_tokens": _nonneg_int(source.get("totalTokens", source.get("total_tokens"))),
+        "session_id": str(source.get("session_id") or "")[:128],
+        "run_id": str(source.get("run_id") or "")[:64],
+        "created_at": str(source.get("created_at") or timestamp()),
+    }
+
+
+def aggregate_llm_calls(rows: list[dict[str, Any]], window_days: Any) -> dict[str, Any]:
+    """Aggregate local FinOps planner telemetry (token, truncation, fallback rates)."""
+    days = tool_stats_window(window_days)
+    calls = 0
+    ok_calls = 0
+    fallback_calls = 0
+    truncated_calls = 0
+    latencies: list[int] = []
+    request_bytes_list: list[int] = []
+    prompt_tokens = 0
+    completion_tokens = 0
+    total_tokens = 0
+    protocols: dict[str, int] = {}
+
+    for row in rows:
+        calls += 1
+        protocol = str(row.get("protocol") or "unknown")
+        protocols[protocol] = protocols.get(protocol, 0) + 1
+        status = str(row.get("status") or "")
+        if status == "ok":
+            ok_calls += 1
+        if protocol in {"json_fallback", "error", "timeout"} or status != "ok":
+            fallback_calls += 1
+        if row.get("truncated"):
+            truncated_calls += 1
+        lat = row.get("latency_ms")
+        if isinstance(lat, int) and not isinstance(lat, bool) and lat >= 0:
+            latencies.append(lat)
+        req_b = row.get("request_bytes")
+        if isinstance(req_b, int) and not isinstance(req_b, bool) and req_b > 0:
+            request_bytes_list.append(req_b)
+        pt = row.get("prompt_tokens")
+        ct = row.get("completion_tokens")
+        tt = row.get("total_tokens")
+        if isinstance(pt, int) and not isinstance(pt, bool) and pt >= 0:
+            prompt_tokens += pt
+        if isinstance(ct, int) and not isinstance(ct, bool) and ct >= 0:
+            completion_tokens += ct
+        if isinstance(tt, int) and not isinstance(tt, bool) and tt >= 0:
+            total_tokens += tt
+        elif isinstance(pt, int) and isinstance(ct, int):
+            total_tokens += pt + ct
+
+    avg_latency, p95_latency = _latency(latencies)
+    avg_bytes = round(sum(request_bytes_list) / len(request_bytes_list)) if request_bytes_list else None
+    return {
+        "windowDays": days,
+        "scope": TOOL_STATS_SCOPE,
+        "calls": calls,
+        "okCalls": ok_calls,
+        "fallbackCalls": fallback_calls,
+        "fallbackRate": round(fallback_calls / calls * 100, 1) if calls else 0.0,
+        "truncatedCalls": truncated_calls,
+        "truncatedRate": round(truncated_calls / calls * 100, 1) if calls else 0.0,
+        "avgLatencyMs": avg_latency,
+        "p95LatencyMs": p95_latency,
+        "avgRequestBytes": avg_bytes,
+        "totalPromptTokens": prompt_tokens,
+        "totalCompletionTokens": completion_tokens,
+        "totalTokens": total_tokens,
+        "protocols": dict(sorted(protocols.items())),
+    }
+
+
 def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 

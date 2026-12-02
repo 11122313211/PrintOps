@@ -4,8 +4,12 @@
 
 1. **维护治理与文档防漂移基线**：新增仓库权威规范 `AGENTS.md`、架构分析报告 `docs/HARNESS_CONTEXT_SPECIALIZATION_ANALYSIS.md` 与行业对齐审计 `docs/PROJECT_ALIGNMENT_AUDIT.md`；清零 11 份核心活文档与 CI 中旧 `tools/` 路径残留及 Markdown 死链。
 2. **架构守卫与打包元数据升级**：`scripts/arch_guard.py` 新增 `check_doc_script_references()` 活文档引用校验与 `pyproject.toml` 版本号一致性校验；`pyproject.toml` 补齐标准 `[build-system]`（`setuptools>=64`）且保持 `dependencies = []` 零运行时依赖。
-3. **本地会话 → 真实评测语料只读导出**：`scripts/annotate_case.py` 新增 `--from-sqlite` + `--session-id` 只读（`?mode=ro`）提取与 `detect_pii_clues()` 脱敏提醒；补齐 `tests/test_arch_guard.py` 与 `tests/test_annotate_case.py` 回归单测。
+3. **本地会话 → 真实评测语料只读导出**：`scripts/annotate_case.py` 新增 `--from-sqlite` + `--session-id` 只读（`?mode=ro`）提取与 `detect_pii_clues()` 脱敏提醒；新增 `--list-sessions` 列出本地 SQLite 会话概要；补齐 `tests/test_arch_guard.py` 与 `tests/test_annotate_case.py` 回归单测。
 4. **设置弹窗本地 401 令牌自动续期**：抽取 `web/js/api.js` 同源 `fetchLocalAccessToken()`，当本地服务重启导致设置弹窗内「测试连接 / 保存 / 清空」遭遇本地 `401 UNAUTHORIZED` 时自动刷新同源令牌并静默重试一次（失败时明确提示本地服务可能已重启、并非远端模型故障），避免弹窗 top-layer 遮挡底层恢复卡片导致误判；新增 `tests/browser_smoke.spec.mjs` 回归用例。
+5. **上下文清零与 18 品类 Schema 动态注入**：新增有限 `fieldTombstones`（≤32 条）与 `V1–V4` 污染防线（清零/拒绝/否定字段墓碑不重填、过时 `tool_result` 替换为摘要占位符、切换品类清理跨品类残留候选与 `planMeta`、精简过时预检回传）；通过 `activeProductSchema` 动态按当前品类注入专属 `productSpecs` schema，`PLANNER_PROMPT_VERSION` 升级至 `"2"`，并合并清理重复的 `toolResult` / 冷启动工具描述冗余（`tests/test_harness_context_clearing.py`）。
+6. **强模型防阻断与领域技术债清偿**：新增 `A5` 只读假设 What-If 试算守卫（直接路由 `simulate_what_if` 而不写库/不改 `revision`）、`M3a` 否定语境忽略品名切换、`propose_order_patch` 规划器内置补丁桥（保持 `/api/tools` 公开 8 工具不变）与分阶段 `stage_guidance`；偿还 **TD-09**（新增折页压痕裂纹、深色实底爆裂与专色/烫金陷印规则，含 `INDUSTRY_RISK_RULES`）与 **TD-24**（NFKC 全角标点映射边界，修复子句窗口依据截断精度）；优化 `#starter-panel` 首次用户三步清晰上手与边界说明。
+7. **FinOps 观测、VCR 评测与 stdlib SSE 流式对话**：新增 `scripts/eval_live_llm.py` 与 12 例离线 VCR 契约套件（`tests/fixtures/live_llm_vcr_cases.json`）；后端与存储层新增 `llm_call_log` 有界环、usage token 统计、截断/回退观测、`/api/tools/stats` `llmSummary` 聚合与前端 Run Capsule 耗时/Token/字节展示（`tests/test_finops_and_vcr.py`）；新增纯标准库 `POST /api/chat/stream` SSE 端点（先做 CAS/归档前校验再开启 `text/event-stream`，规则模式保持兼容 `/api/chat`，LLM 模式流式透传阶段事件与正文 delta 且屏蔽裸 JSON 括号，支持上游非流式 JSON 回退；`tests/test_chat_stream.py`）。
+8. **LLM 层反向解耦与自动化发布流水线**：通过 `register_plan_contract` + 可选契约注入移除 `printops/llm/plan_validator.py` 对 `printops.domain` 的导入，在 `scripts/arch_guard.py` `FORBIDDEN_EDGES` 中锁死 `printops.llm` 禁止依赖 `domain/pricing/supplier/tools`；新增 `.github/workflows/release.yml` 标签触发流水线（串联 `scripts/dev_check.py`、`--release-gate --tier reference`、`python -m build` / `git archive` / `SHA256SUMS.txt` 与 Release 草稿创建）。
 
 ## v1.6.0 - 2026-11-27（参考版：分层重构、Harness 工作台与三大印刷智能升级）
 

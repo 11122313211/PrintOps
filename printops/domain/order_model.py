@@ -1253,6 +1253,38 @@ def _normalize_state_tool_receipts(value: Any) -> list[dict[str, Any]]:
     return receipts[-8:]
 
 
+def _normalize_state_field_tombstones(value: Any) -> list[dict[str, Any]]:
+    """Normalize bounded field tombstones used to stop history resurrection."""
+    if not isinstance(value, list):
+        return []
+    tombstones: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in reversed(value[-64:]):
+        if not isinstance(raw, dict):
+            continue
+        field = raw.get("field")
+        if not isinstance(field, str) or not field.strip():
+            continue
+        field_key = field.strip()[:256]
+        if field_key in seen:
+            continue
+        seen.add(field_key)
+        action = raw.get("action")
+        if not isinstance(action, str) or action not in {"clear", "reject", "negated"}:
+            action = "clear"
+        entry: dict[str, Any] = {"field": field_key, "action": action}
+        raw_val = raw.get("value")
+        if isinstance(raw_val, (str, int, float)) and not isinstance(raw_val, bool):
+            entry["value"] = str(raw_val)[:512]
+        revision = raw.get("revision")
+        if isinstance(revision, int) and not isinstance(revision, bool) and revision >= 0:
+            entry["revision"] = revision
+        tombstones.append(entry)
+        if len(tombstones) >= 32:
+            break
+    return list(reversed(tombstones))
+
+
 def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
     """Apply every schema migration so old sessions load exactly like fresh ones.
 
@@ -1444,6 +1476,7 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
     # stable across restarts, but never let malformed values become executable
     # order fields.
     state["planMeta"] = _normalize_state_plan_meta(state.get("planMeta"))
+    state["fieldTombstones"] = _normalize_state_field_tombstones(state.get("fieldTombstones"))
     raw_workflow_stage = state.get("workflowStage")
     state["workflowStage"] = (raw_workflow_stage if isinstance(raw_workflow_stage, str)
                                and raw_workflow_stage in STATE_STAGE_VALUES else state["stage"])

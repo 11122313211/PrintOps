@@ -10,7 +10,7 @@ from typing import Any
 
 from printops.domain.knowledge import KNOWLEDGE_VERSION, paper_spec_key
 from printops.domain.order_model import DIMENSION_DEFAULTS, LABELS, MATERIAL_SPEC_PRODUCTS
-from printops.agent.memory import FIELD_SOURCE_LABELS, MAX_PATCH_VALUE
+from printops.agent.memory import FIELD_SOURCE_LABELS, MAX_FIELD_TOMBSTONES, MAX_PATCH_VALUE
 
 
 class ProvenanceMixin:
@@ -202,6 +202,7 @@ class ProvenanceMixin:
         if value in (None, ""):
             self.state.setdefault("fieldMeta", {}).pop(key, None)
             return
+        self._clear_field_tombstone(key)
         graded = self._resolve_confidence(key, confidence, field_confidence)
         entry: dict[str, Any] = {
             "value": deepcopy(value), "source": source,
@@ -293,6 +294,40 @@ class ProvenanceMixin:
             if field and field not in current:
                 current.append(field[:256])
         del current[:-128]
+
+    def _record_field_tombstone(self, field: str, value: Any = "", action: str = "clear") -> None:
+        """Record a bounded tombstone when a user explicitly clears/rejects/negates a field."""
+        key = str(field or "").strip()[:256]
+        if not key:
+            return
+        tombstones = self.state.get("fieldTombstones")
+        if not isinstance(tombstones, list):
+            tombstones = []
+        tombstones = [item for item in tombstones if not (isinstance(item, dict) and item.get("field") == key)]
+        entry: dict[str, Any] = {
+            "field": key,
+            "action": action if action in {"clear", "reject", "negated"} else "clear",
+            "revision": int(self.state.get("revision") or 0),
+        }
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            text = str(value).strip()
+            if text:
+                entry["value"] = text[:512]
+        tombstones.append(entry)
+        self.state["fieldTombstones"] = tombstones[-MAX_FIELD_TOMBSTONES:]
+
+    def _clear_field_tombstone(self, field: str) -> None:
+        """Remove a tombstone once the field receives an authoritative/new non-empty value."""
+        key = str(field or "").strip()
+        if not key:
+            return
+        tombstones = self.state.get("fieldTombstones")
+        if not isinstance(tombstones, list) or not tombstones:
+            return
+        self.state["fieldTombstones"] = [
+            item for item in tombstones
+            if not (isinstance(item, dict) and item.get("field") == key)
+        ]
 
     @staticmethod
     def _normalize_plan_annotation(value: Any) -> str | dict[str, str] | None:

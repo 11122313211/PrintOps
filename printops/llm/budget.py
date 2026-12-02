@@ -279,16 +279,27 @@ class BudgetMixin:
         return (f"sig:{entry.get('name', '')}:{arguments}:"
                 f"{entry.get('inputFingerprint', '')}:{entry.get('round', '')}")
 
+    @staticmethod
+    def _stale_tool_placeholder() -> dict[str, Any]:
+        """Compact sentinel replacing invalidated tool observations (V2 fix)."""
+        return {
+            "status": "stale",
+            "stale": True,
+            "reason": "order_changed_since_call",
+            "note": "订单参数已变更，此旧工具结果已作废，切勿引用旧数值或结论",
+        }
+
     @classmethod
     def _ledger_context(cls, entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Return a bounded, serializable view of receipts for a request."""
         result: list[dict[str, Any]] = []
         for entry in entries:
+            raw_result = cls._stale_tool_placeholder() if entry.get("stale") else entry.get("result")
             public: dict[str, Any] = {
                 "id": entry.get("id", ""),
                 "name": entry.get("name", ""),
                 "arguments": cls._bounded_context_object(entry.get("arguments", {}), 2048),
-                "result": cls._bounded_context_object(entry.get("result"), cls.MAX_CONTEXT_TOOL_RESULT_BYTES),
+                "result": cls._bounded_context_object(raw_result, cls.MAX_CONTEXT_TOOL_RESULT_BYTES),
             }
             for key in ("round", "itemIndex", "stale", "inputFingerprint", "signature", "revision", "status"):
                 if key in entry:
@@ -358,12 +369,15 @@ class BudgetMixin:
                     "function": {"name": call_name,
                                   "arguments": json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))},
                 })
-                tool_result = entry.get("result")
-                if (isinstance(tool_result, dict) and "result" in tool_result
-                        and any(key in tool_result for key in ("name", "tool", "toolName"))):
-                    # Agent compatibility envelope: send the actual tool result to
-                    # the provider, while keeping name/id in the assistant call.
-                    tool_result = tool_result.get("result")
+                if entry.get("stale"):
+                    tool_result = cls._stale_tool_placeholder()
+                else:
+                    tool_result = entry.get("result")
+                    if (isinstance(tool_result, dict) and "result" in tool_result
+                            and any(key in tool_result for key in ("name", "tool", "toolName"))):
+                        # Agent compatibility envelope: send the actual tool result to
+                        # the provider, while keeping name/id in the assistant call.
+                        tool_result = tool_result.get("result")
                 tool_messages.append((call_id, tool_result))
             result.append({"role": "assistant", "content": None, "tool_calls": wire_calls})
             for call_id, tool_result in tool_messages:
@@ -421,7 +435,17 @@ class BudgetMixin:
             except (TypeError, ValueError, json.JSONDecodeError):
                 body = {}
             if isinstance(body, dict):
-                body["order"] = cls._bounded_context_object(body.get("order", {}), 2048)
+                order_obj = body.get("order", {})
+                if isinstance(order_obj, dict) and cls._json_bytes(order_obj) > 2048:
+                    # Strip droppable derived caches first so core order facts survive tight budgets.
+                    slim_order = dict(order_obj)
+                    for derived_key in ("availableOptions", "preflight", "supplierCapability",
+                                        "quoteStatus", "activeProductSchema"):
+                        slim_order.pop(derived_key, None)
+                    body["order"] = (slim_order if cls._json_bytes(slim_order) <= 2048
+                                     else cls._bounded_context_object(slim_order, 2048))
+                else:
+                    body["order"] = cls._bounded_context_object(order_obj, 2048)
                 if isinstance(body.get("toolResults"), list):
                     body["toolResults"] = cls._ledger_context(
                         [{"id": item.get("id", ""), "name": item.get("name", ""),

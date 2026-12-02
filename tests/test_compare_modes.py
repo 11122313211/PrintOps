@@ -98,7 +98,7 @@ class CompareModesComparisonTest(unittest.TestCase):
         self.assertEqual(multi["equivalence"], [])
         self.assertEqual(multi["whitelist"], [])
         # 元信息带提示词版本。
-        self.assertEqual(report["meta"]["promptVersion"], "1")
+        self.assertEqual(report["meta"]["promptVersion"], "2")
 
     def test_case_file_with_new_divergence_is_flagged(self) -> None:
         """自定义用例引入未预登记的等价面差异 → 裁定为待人工、结论需人工裁定。"""
@@ -154,7 +154,7 @@ class CompareModesReportTest(unittest.TestCase):
         for section in ("## 1. 元信息", "## 2. 总体差异率", "## 3. 差异清单（逐条）",
                         "## 4. 行动项", "## 5. 结论"):
             self.assertIn(section, text)
-        self.assertIn("PLANNER_PROMPT_VERSION=1", text)
+        self.assertIn("PLANNER_PROMPT_VERSION=2", text)
         self.assertIn("等价面零漂移", text)
         self.assertIn("可合入", text)
         self.assertNotIn("api_key", text)

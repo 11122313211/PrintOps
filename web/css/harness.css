@@ -538,6 +538,16 @@
   color: var(--ink);
 }
 
+.harness-pending-preview {
+  margin: 2px 0 0;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
 .harness-pending-hint {
   color: var(--quiet);
   font-size: var(--font-xs);

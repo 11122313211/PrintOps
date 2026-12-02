@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from printops.domain.order_model import (DIMENSION_LABELS, LABELS, _multi_product_info, _number,
                          _parse_max_size, _parse_size_mm, imposition_hint, required_order_keys)
-from printops.domain.knowledge import (KNOWLEDGE_VERSION, PRICE_MODEL,
+from printops.domain.knowledge import (INDUSTRY_RISK_RULES, KNOWLEDGE_VERSION, PRICE_MODEL,
                                parameter_state, profile_for)
 from printops.domain.vocab import normalize_print_term
 from printops.domain.units import normalize_dimension
@@ -945,6 +945,43 @@ def validate_order(order: dict[str, Any]) -> dict[str, Any]:
         risks.append({"level": "warning", "message": message, "suggestion": suggestions[-1]})
     if order.get("finishing") in {"烫金", "烫金 / 击凸"}:
         warnings.append("烫金需要确认文件专色、线条粗细和加急交期")
+    # TD-09: folding creasing & cracking risk + spot-color trapping/channel risk.
+    paper_text = str(order.get("paper") or "")
+    paper_weight_match = re.search(r"(\d{2,3})\s*(?:g|克)", paper_text, re.I)
+    paper_weight = int(paper_weight_match.group(1)) if paper_weight_match else None
+    folding_spec = str((order.get("productSpecs") or {}).get("folding") or "")
+    heavy_or_dark_text = " ".join(str(order.get(k) or "") for k in ("paper", "printing", "finishing", "purpose"))
+    has_dark_solid = bool(re.search(r"深色|黑底|满版|实底|大面积色块", heavy_or_dark_text))
+    if order.get("productType") == "折页" or folding_spec:
+        if (paper_weight is not None and paper_weight >= 200) or "白卡" in paper_text or has_dark_solid:
+            rule = INDUSTRY_RISK_RULES[0]
+            warnings.append(rule["message"])
+            suggestions.append(rule["suggestion"])
+            risks.append({
+                "level": "warning",
+                "code": rule["id"],
+                "sourceRef": rule["sourceRef"],
+                "message": rule["message"],
+                "suggestion": rule["suggestion"],
+            })
+        elif folding_spec in {"三折", "包心折", "风琴折"}:
+            suggestions.append("包心折/三折内页建议预留 1~2mm 避让，排版前向印厂确认折痕线位置。")
+    spot_text = " ".join(
+        str(v or "")
+        for v in (order.get("printing"), order.get("finishing"), (order.get("productSpecs") or {}).get("cardColor"))
+    )
+    if re.search(r"专色|pantone|潘通|烫金|烫银", spot_text, re.I):
+        rule = INDUSTRY_RISK_RULES[1]
+        if "专色" in spot_text or re.search(r"pantone|潘通", spot_text, re.I):
+            warnings.append(rule["message"])
+        suggestions.append(rule["suggestion"])
+        risks.append({
+            "level": "warning",
+            "code": rule["id"],
+            "sourceRef": rule["sourceRef"],
+            "message": rule["message"],
+            "suggestion": rule["suggestion"],
+        })
     if order.get("printing") == "双面四色" and order.get("productType") in {"宣传册", "画册"} and not order.get("pages"):
         suggestions.append("补充页数后才能准确判断装订和纸张克重")
     if order.get("size") and any(re.fullmatch(r"\d+×\d+(?:×\d+)?", part) for part in order["size"].split(" / ")):

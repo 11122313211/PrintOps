@@ -58,6 +58,32 @@ class ArchitectureGuardTest(unittest.TestCase):
         cycles = arch_guard.find_cycles({"a": {"b"}, "b": {"c"}, "c": {"a"}})
         self.assertEqual(cycles, [["a", "b", "c", "a"]])
 
+    def test_llm_layer_cannot_import_domain_or_pricing(self):
+        violations = arch_guard.find_layer_violations({
+            "printops.llm.plan_validator": [(10, "printops.domain.order_model")],
+            "printops.llm.planner": [(12, "printops.tools.registry")],
+        })
+        self.assertEqual(len(violations), 2)
+        self.assertTrue(any("printops.llm.plan_validator" in v for v in violations))
+        self.assertTrue(any("printops.llm.planner" in v for v in violations))
+
+    def test_plan_validator_decoupled_registration_and_explicit_contract(self):
+        from printops.llm.planner import OpenAICompatiblePlanner
+
+        plan = OpenAICompatiblePlanner.validate_plan(
+            {
+                "reply": "测试",
+                "patch": {"dimensions": {"finishedSize": "90×54mm", "unknownDim": "1"}, "productSpecs": {"cardStock": "铜版纸"}},
+            },
+            plan_contract={
+                "dimension_keys": ("finishedSize",),
+                "spec_keys_fn": lambda _hint=None: {"cardStock"},
+            },
+        )
+        self.assertEqual(plan["patch"]["dimensions"], {"finishedSize": "90×54mm"})
+        self.assertEqual(plan["patch"]["productSpecs"], {"cardStock": "铜版纸"})
+        self.assertEqual(plan["rejectedFields"], ["dimensions.unknownDim"])
+
 
 if __name__ == "__main__":
     unittest.main()

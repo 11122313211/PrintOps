@@ -65,6 +65,52 @@ def detect_pii_clues(turns: list[str]) -> list[dict[str, Any]]:
     return findings
 
 
+def list_sessions_summary(sqlite_path: str | Path, limit: int = 20) -> list[dict[str, Any]]:
+    """Read-only summary of recent local SQLite sessions to aid real-corpus selection."""
+    path = Path(sqlite_path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"找不到 SQLite 文件：{path}")
+    uri = path.as_uri() + "?mode=ro"
+    connection = sqlite3.connect(uri, uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        tables = {
+            row["name"]
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        if "orders" not in tables:
+            return []
+        rows = connection.execute(
+            "SELECT order_id, session_id, status, revision, updated_at, order_json FROM orders "
+            "ORDER BY updated_at DESC LIMIT ?",
+            (max(1, min(100, int(limit))),),
+        ).fetchall()
+        summaries: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                order = json.loads(row["order_json"])
+            except (TypeError, ValueError, json.JSONDecodeError):
+                order = {}
+            user_turns = 0
+            if "messages" in tables:
+                cnt_row = connection.execute(
+                    "SELECT COUNT(*) AS cnt FROM messages WHERE session_id = ? AND role = 'user'",
+                    (row["session_id"],),
+                ).fetchone()
+                user_turns = int(cnt_row["cnt"]) if cnt_row else 0
+            summaries.append({
+                "sessionId": row["order_id"],
+                "productType": (order.get("productType") or "") if isinstance(order, dict) else "",
+                "status": row["status"],
+                "revision": row["revision"],
+                "userTurns": user_turns,
+                "updatedAt": row["updated_at"],
+            })
+        return summaries
+    finally:
+        connection.close()
+
+
 def load_session_turns(sqlite_path: str | Path, session_id: str) -> list[str]:
     """Read-only extraction of ordered user chat turns from a local PrintOps SQLite DB."""
     path = Path(sqlite_path).resolve()
@@ -164,7 +210,7 @@ def build_case_draft(name: str, turns: list[str], tag: str = "真实",
 def main() -> int:
     stdio_utf8.configure()
     parser = argparse.ArgumentParser(description="生成真实脱敏用例草稿（expected 为待人工核对的建议值）")
-    parser.add_argument("--name", required=True, help="用例唯一名称，例如 真实-名片001")
+    parser.add_argument("--name", help="用例唯一名称，例如 真实-名片001")
     parser.add_argument("--tag", default="真实", help="分组标签，默认 真实")
     parser.add_argument("--turn", action="append", dest="turns",
                         help="一轮用户原话；多轮对话重复本参数（按顺序）")
@@ -172,7 +218,21 @@ def main() -> int:
                         help="以只读方式从本地 SQLite 数据库读取指定会话的用户轮次")
     parser.add_argument("--session-id", dest="session_id",
                         help="配合 --from-sqlite 使用的会话 ID")
+    parser.add_argument("--list-sessions", action="store_true",
+                        help="只读列出 --from-sqlite 中最近的本地会话摘要，方便筛选待脱敏会话")
     args = parser.parse_args()
+
+    if args.list_sessions:
+        db_path = args.from_sqlite or "data/agent.sqlite3"
+        sessions = list_sessions_summary(db_path)
+        print(f"== 本地只读会话列表（{db_path}，共 {len(sessions)} 条）==")
+        for entry in sessions:
+            print(f"  {entry['sessionId']} | {entry['productType'] or '未定品类'} | "
+                  f"轮次 {entry['userTurns']} | r{entry['revision']} | {entry['updatedAt']}")
+        return 0
+
+    if not args.name:
+        parser.error("生成用例草稿时必须提供 --name")
 
     if args.from_sqlite:
         if not args.session_id:

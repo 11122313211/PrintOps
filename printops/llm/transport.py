@@ -131,13 +131,20 @@ urllib.request.install_opener(urllib.request.build_opener(_NoRedirect()))
 class TransportMixin:
     """Bounded HTTP JSON transport and backoff helpers for the LLM planner."""
 
-    def _request_json(self, request, deadline: float, maximum: int) -> Any:
+    def _request_json(self, request, deadline: float, maximum: int,
+                      on_delta: Any = None) -> Any:
         # Capture the opener before dispatch (also keeps injected test/local
         # transports stable if a timed-out worker exits after its caller).
         opener = urllib.request.urlopen
 
         def read_response():
             with opener(request, timeout=remaining(deadline)) as response:
+                headers = getattr(response, "headers", None)
+                content_type = ""
+                if headers is not None and hasattr(headers, "get"):
+                    content_type = str(headers.get("Content-Type") or "").lower()
+                if "text/event-stream" in content_type and hasattr(response, "readline"):
+                    return self._read_sse_chat_response(response, deadline, maximum, on_delta=on_delta)
                 if hasattr(response, "read1"):
                     chunks, length = [], 0
                     while True:
@@ -165,6 +172,88 @@ class TransportMixin:
                 return json.loads(bytes(raw).decode("utf-8"))
 
         return bounded_io(read_response, deadline)
+
+    @staticmethod
+    def _read_sse_chat_response(response: Any, deadline: float, maximum: int,
+                                *, on_delta: Any = None) -> dict[str, Any]:
+        """Assemble OpenAI-compatible SSE delta chunks back into a Chat Completions envelope."""
+        total_bytes = 0
+        content_parts: list[str] = []
+        tool_calls_by_index: dict[int, dict[str, Any]] = {}
+        usage: dict[str, Any] | None = None
+        stream_is_json_envelope: bool | None = None
+
+        while True:
+            budget = remaining(deadline)
+            raw_socket = getattr(getattr(getattr(response, "fp", None), "raw", None), "_sock", None)
+            if raw_socket is not None:
+                raw_socket.settimeout(budget)
+            line_bytes = response.readline(min(65536, maximum + 1 - total_bytes))
+            if not line_bytes:
+                break
+            total_bytes += len(line_bytes)
+            if total_bytes > maximum:
+                raise ValueError("model response is too large")
+            line = line_bytes.decode("utf-8", "replace").strip()
+            if not line or line.startswith(":") or not line.startswith("data:"):
+                continue
+            data_str = line[5:].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data_str)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            if isinstance(chunk.get("usage"), dict):
+                usage = chunk["usage"]
+            choices = chunk.get("choices")
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                continue
+            delta = choices[0].get("delta")
+            if not isinstance(delta, dict):
+                continue
+            text_chunk = delta.get("content")
+            if isinstance(text_chunk, str) and text_chunk:
+                content_parts.append(text_chunk)
+                if callable(on_delta):
+                    if stream_is_json_envelope is None:
+                        stripped = "".join(content_parts).lstrip()
+                        if stripped:
+                            stream_is_json_envelope = stripped.startswith("{") or stripped.startswith("```")
+                    if stream_is_json_envelope is False:
+                        try:
+                            on_delta(text_chunk)
+                        except Exception:
+                            pass
+            raw_tcs = delta.get("tool_calls")
+            if isinstance(raw_tcs, list):
+                for tc in raw_tcs:
+                    if not isinstance(tc, dict):
+                        continue
+                    idx = tc.get("index", 0)
+                    if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
+                        idx = 0
+                    slot = tool_calls_by_index.setdefault(
+                        idx, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+                    )
+                    if isinstance(tc.get("id"), str) and tc["id"]:
+                        slot["id"] = tc["id"]
+                    fn = tc.get("function")
+                    if isinstance(fn, dict):
+                        if isinstance(fn.get("name"), str):
+                            slot["function"]["name"] += fn["name"]
+                        if isinstance(fn.get("arguments"), str):
+                            slot["function"]["arguments"] += fn["arguments"]
+
+        message: dict[str, Any] = {"content": "".join(content_parts) if content_parts else None}
+        if tool_calls_by_index:
+            message["tool_calls"] = [tool_calls_by_index[idx] for idx in sorted(tool_calls_by_index)]
+        result: dict[str, Any] = {"choices": [{"message": message}]}
+        if usage is not None:
+            result["usage"] = usage
+        return result
 
     @staticmethod
     def _timeout_from_env() -> float:

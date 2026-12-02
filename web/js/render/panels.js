@@ -327,6 +327,27 @@ export function renderToolStats(stats) {
     row.append(document.createElement("span"), body);
     list.append(row);
   }
+  const llm = stats?.llmSummary;
+  if (llm && Number(llm.calls) > 0) {
+    const row = document.createElement("div");
+    row.className = `run-event run-${Number(llm.fallbackCalls) || Number(llm.truncatedCalls) ? "fallback" : "ok"}`;
+    const body = document.createElement("span");
+    body.className = "run-event-body";
+    const title = document.createElement("strong");
+    title.textContent = `模型 FinOps · ${Number(llm.calls) || 0} 次`;
+    const detail = document.createElement("small");
+    const parts = [
+      `降级/异常率 ${Number(llm.fallbackRate) || 0}%`,
+      `裁剪 ${Number(llm.truncatedCalls) || 0} 次`,
+      `平均 ${fmtMs(llm.avgLatencyMs)}`,
+    ];
+    if (Number(llm.totalTokens) > 0) parts.push(`累计 ${llm.totalTokens} tokens`);
+    if (Number(llm.avgRequestBytes) > 0) parts.push(`均包 ${Math.round(llm.avgRequestBytes / 1024 * 10) / 10} KB`);
+    detail.textContent = parts.join(" · ");
+    body.append(title, detail);
+    row.append(document.createElement("span"), body);
+    list.append(row);
+  }
 }
 
 export async function loadToolStats() {

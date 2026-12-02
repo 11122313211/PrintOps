@@ -6,6 +6,7 @@ from copy import copy, deepcopy
 import json
 import os
 import sys
+import time
 from typing import Any
 import urllib.error
 from urllib.error import HTTPError, URLError
@@ -107,12 +108,14 @@ class OpenAICompatiblePlanner(
         self.base_url, self.api_key, self.model, self.timeout = safe_url, (api_key or "").strip(), (model or "").strip(), timeout
         self.last_error = config_error
         self.last_protocol = ""
+        self.last_metrics: dict[str, Any] = {}
 
     def for_request(self) -> "OpenAICompatiblePlanner":
         """Freeze config without repeating DNS; diagnostics belong to this run."""
         planner = copy(self)
         planner.last_error = ""
         planner.last_protocol = ""
+        planner.last_metrics = {}
         return planner
 
     @classmethod
@@ -165,28 +168,35 @@ class OpenAICompatiblePlanner(
             candidate_budget = _kwargs.get("max_context_bytes", _kwargs.get("context_bytes"))
             if isinstance(candidate_budget, int) and not isinstance(candidate_budget, bool):
                 context_budget = candidate_budget
-        prompt = {"role": "system", "content": (
+        stage_guidance = str(_kwargs.get("stage_guidance") or "").strip()
+        system_content = (
             "你是印刷订单助手，使用简洁自然的中文和非专业用户对话。"
             "本接口优先使用 OpenAI-compatible native function/tool calls；如果服务端不支持 tools，"
             "会改用 JSON fallback。两种协议都必须返回一个 PrintOps JSON 对象："
             "{reply:string,patch:object,confidence:object,evidence:array,questions:array,risks:array,"
             "knowledgeVersion:string,tool:{name:string,arguments:object}|null}。"
             "native tool call 的 arguments 必须是 JSON 对象；JSON fallback 也必须把 tool 写在该对象内。"
+            "在支持 native tool_calls 时，也可直接调用 propose_order_patch 提交字段 patch 与置信度。"
             "reply 是给用户看的自然语言，必须在需要时提出下一步问题；patch 只能使用订单字段 "
             "productType,purpose,quantity,quantityValue,quantityUnit,size,dimensions,pages,orientation,paper,"
             "printing,finishing,binding,deadline,budget,platform,productSpecs。quantity 是给用户看的数量文本，"
             "quantityValue 是数字，quantityUnit 是张、份、个等单位；三者不一致时只提交 quantity，让系统统一规范化。"
             "dimensions 只能包含 finishedSize、expandedSize、dieCutSize、packageSize。品类专属参数必须放在 "
-            "productSpecs 对象中（例如 folding、paperParts、boxSize、boxStructure、labelMaterial、labelShape、"
-            "bagSize、handle、cupVolume、displayMaterial、install、boardThickness）。confidence 是字段路径到 "
-            "0~1 数字的对象；evidence 是 [{field,quote,source}]，quote 必须是支持该字段的原文短引文，source 填 "
+            "productSpecs 对象中，优先读取当前订单上下文的 activeProductSchema 键名与可选值（例如 folding、paperParts、"
+            "boxSize、boxStructure、labelMaterial、labelShape、bagSize、handle、cupVolume、displayMaterial、install、boardThickness）。"
+            "confidence 是字段路径到 0~1 数字的对象；evidence 是 [{field,quote,source}]，quote 必须是支持该字段的原文短引文，source 填 "
             "user、rule 或 model。questions 和 risks 只能记录待确认事项，不得替代确定性校验；knowledgeVersion 必须来自 "
-            "当前 PrintOps 知识上下文。未知品类参数不要放进 patch，可列入 rejectedFields。工具使用规则：信息不完整时优先调用 "
+            "当前 PrintOps 知识上下文。若上下文含 clearedOrRejectedFields，代表用户已手动清除、拒绝或否定该字段，严禁仅凭旧对话历史重新写回 patch。"
+            "若某工具结果含 status=\"stale\" 或 stale=true，说明订单已变更、该旧结果已作废，绝不可引用其中的旧数值或旧结论。"
+            "未知品类参数不要放进 patch，可列入 rejectedFields。工具使用规则：信息不完整时优先调用 "
             "validate_order；订单核心字段完整且用户需要方案时调用 recommend_processes；用户问费用时调用 estimate_price；"
             "术语问题调用 explain_print_term；只有订单满足系统前置条件时才调用询价或交接工具。工具调用必须使用当前可用工具名和 "
             "JSON 对象参数，不要把完整 order 作为参数，系统会提供当前会话订单。收到工具结果后，要么调用下一步不同的必要工具，"
             "要么给出总结，不要重复同一工具。不要编造价格、供应商能力或已提交订单。"
-        )}
+        )
+        if stage_guidance:
+            system_content = f"{system_content} 当前阶段指引：{stage_guidance[:512]}"
+        prompt = {"role": "system", "content": system_content}
 
         history_messages: list[dict[str, Any]] = []
         for item in (history or [])[-self.MAX_CONTEXT_HISTORY:]:
@@ -229,22 +239,22 @@ class OpenAICompatiblePlanner(
             if not ledger_context:
                 return
             payload["toolResults"] = deepcopy(ledger_context)
-            # Keep the old singular field for adapters that only understand
-            # one observation; the array remains the authoritative ledger.
-            payload["toolResult"] = self._bounded_context_object(
-                tool_result if tool_result is not None else ledger_context[-1].get("result"),
-                self.MAX_CONTEXT_TOOL_RESULT_BYTES,
-            )
+            # Keep a lightweight compatibility pointer instead of duplicating
+            # the full 4KB+ tool observation body under ``toolResult``.
+            latest = ledger_context[-1]
+            payload["toolResult"] = {
+                "name": latest.get("name", ""),
+                "status": latest.get("status") or ("stale" if latest.get("stale") else "ok"),
+                "stale": bool(latest.get("stale", False)),
+                "see": "toolResults[-1]",
+            }
 
         native_user = deepcopy(common_user)
         if provider_tools:
-            # Keep the compact catalog on the first request for older
-            # OpenAI-compatible gateways that inspect the user envelope
-            # instead of the protocol-level ``tools`` field.  Once a ledger
-            # exists, names are sufficient because the full schemas remain in
-            # the protocol field and this avoids repeating descriptions.
-            native_user["tools"] = (compact_catalog if not entries else
-                                     [{"name": item["function"]["name"]} for item in provider_tools])
+            # Protocol-level ``tools`` already carries the full JSON schemas;
+            # keep only compact tool names inside the native user envelope so
+            # cold-start requests avoid duplicating ~2.1KB of descriptions.
+            native_user["tools"] = [{"name": item["function"]["name"]} for item in provider_tools]
         else:
             native_user["tools"] = []
             # With native tools disabled (including the final synthesis turn),
@@ -276,26 +286,70 @@ class OpenAICompatiblePlanner(
             payload_variants.append(fallback_payload)
 
         self.last_error = ""
+        self.last_metrics = {}
         valid_tool_names = ({item.get("name") for item in tools if isinstance(item, dict)}
                             if allow_tools else set())
         protocol_before_request = self.last_protocol
+        plan_started = time.monotonic()
+
+        def _variant_stats(body: dict[str, Any]) -> tuple[int, bool]:
+            try:
+                encoded = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                byte_len = len(encoded)
+            except (TypeError, ValueError, OverflowError, RecursionError):
+                byte_len = 0
+            truncated = False
+            for msg in reversed(body.get("messages") or []):
+                if isinstance(msg, dict) and msg.get("role") == "user" and isinstance(msg.get("content"), str):
+                    try:
+                        parsed_msg = json.loads(msg["content"])
+                        if isinstance(parsed_msg, dict) and parsed_msg.get("_contextTruncated"):
+                            truncated = True
+                    except (TypeError, ValueError, json.JSONDecodeError, RecursionError):
+                        pass
+                    break
+            return byte_len, truncated
+
+        def _record_metrics(status: str, byte_len: int, truncated: bool, usage: dict[str, int] | None = None) -> None:
+            metrics: dict[str, Any] = {
+                "protocol": self.last_protocol or "unknown",
+                "model": self.model[:128],
+                "requestBytes": byte_len,
+                "truncated": truncated,
+                "latencyMs": max(0, round((time.monotonic() - plan_started) * 1000)),
+                "status": status,
+            }
+            if usage:
+                metrics.update(usage)
+            self.last_metrics = metrics
+
+        stream_delta = _kwargs.get("stream_delta")
+        want_stream = callable(stream_delta)
         for variant_index, variant in enumerate(payload_variants):
+            variant_payload = {**variant, "stream": True} if want_stream else variant
+            variant_bytes, variant_truncated = _variant_stats(variant_payload)
             request = urllib.request.Request(
-                f"{self.base_url}/chat/completions", data=json.dumps(variant, ensure_ascii=False).encode(), method="POST",
-                headers={"Content-Type": "application/json", "Accept": "application/json",
+                f"{self.base_url}/chat/completions", data=json.dumps(variant_payload, ensure_ascii=False).encode(), method="POST",
+                headers={"Content-Type": "application/json",
+                         "Accept": "text/event-stream, application/json" if want_stream else "application/json",
                          **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})},
             )
             for attempt in range(self.MAX_ATTEMPTS):
                 retryable = False
                 backoff_error: Exception | None = None
                 try:
-                    result = self._request_json(request, request_deadline, self.MAX_PLAN_RESPONSE_BYTES)
+                    result = self._request_json(
+                        request, request_deadline, self.MAX_PLAN_RESPONSE_BYTES,
+                        on_delta=stream_delta if want_stream else None,
+                    )
+                    usage = self._extract_usage(result)
                     native_plan = self._native_tool_plan(result) if variant_index == 0 and provider_tools else None
                     if native_plan is not None:
                         plan = self.validate_plan(native_plan, valid_tool_names)
                         if plan is not None:
                             self.last_protocol = native_plan.get("_nativeProtocol", "native_tools")
                             self.last_error = ""
+                            _record_metrics("ok", variant_bytes, variant_truncated, usage)
                             return plan
                         # A malformed native envelope should get a JSON retry,
                         # rather than silently ending the Agent's tool loop.
@@ -318,21 +372,22 @@ class OpenAICompatiblePlanner(
                         if plan is not None:
                             if variant_index:
                                 self.last_protocol = "json_fallback"
-                            elif protocol_before_request == "native_tools":
-                                # A native tool turn is commonly followed by
-                                # a plain JSON synthesis response.  Preserve
-                                # the session's effective protocol mode so UI
-                                # diagnostics do not report a false downgrade.
-                                self.last_protocol = "native_tools"
+                            elif protocol_before_request in {"native_tools", "responses_function_call", "legacy_function_call"}:
+                                # Preserve the session's native function-call mode
+                                # across the plain-JSON synthesis turn so UI/FinOps
+                                # diagnostics do not report a false mode switch.
+                                self.last_protocol = protocol_before_request
                             else:
                                 self.last_protocol = "native_json"
                             self.last_error = ""
+                            _record_metrics("ok", variant_bytes, variant_truncated, usage)
                             return plan
                         self.last_error = "模型返回内容无法识别"
                         if variant_index == 0 and len(payload_variants) > 1:
                             break
                 except DeadlineExceeded:
                     self.last_error, self.last_protocol = "请求总时限已到，模型结果未应用", "timeout"
+                    _record_metrics("timeout", variant_bytes, variant_truncated)
                     return None
                 except HTTPError as error:
                     self.last_error = f"模型接口返回 HTTP {error.code}"
@@ -357,5 +412,8 @@ class OpenAICompatiblePlanner(
                         _adapter_sleep(self._retry_backoff_seconds(backoff_error, attempt), request_deadline)
                     except DeadlineExceeded:
                         self.last_error, self.last_protocol = "请求总时限已到，模型结果未应用", "timeout"
+                        _record_metrics("timeout", variant_bytes, variant_truncated)
                         return None
+        last_bytes, last_truncated = _variant_stats(payload_variants[-1])
+        _record_metrics("error", last_bytes, last_truncated)
         return None

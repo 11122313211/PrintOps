@@ -236,8 +236,10 @@ class PlannerDigestTest(unittest.TestCase):
         self.assertNotIn("", [value for value in order.values() if isinstance(value, str)])
         self.assertIn("missingFields", order)
         self.assertTrue(user_content["tools"])
-        for tool in user_content["tools"]:
-            for prop in tool["input"]["properties"].values():
+        self.assertTrue(all("name" in item for item in user_content["tools"]))
+        for tool in captured[0]["tools"]:
+            params = tool["function"]["parameters"]
+            for prop in params["properties"].values():
                 self.assertIn("description", prop)
 
 

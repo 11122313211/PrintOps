@@ -33,7 +33,7 @@ from printops.llm.adapter import (ConfigWriteError, OpenAICompatiblePlanner, rea
 from printops.domain.order_contract import canonical_order, handoff_document
 from printops.domain.order_model import normalize_state
 from printops.pricing.simulator import simulate_what_if
-from printops.storage.contract import StoreConflictError, aggregate_tool_calls, summary
+from printops.storage.contract import StoreConflictError, aggregate_llm_calls, aggregate_tool_calls, summary
 from printops.supplier.connectors import list_platforms
 from printops.tools.registry import validate_order
 from printops.runtime.deadline import (CONTROL_SLOTS, DeadlineExceeded, OutboundBusy, bounded_io,
@@ -550,9 +550,9 @@ def _preflight(agent: Agent, body: dict[str, object]):
     )
 
 
-IDEMPOTENT_MUTATION_PATHS = frozenset({"/api/chat", "/api/fields", "/api/choose", "/api/generate",
-                                     "/api/confirm", "/api/preflight", "/api/tools/call", "/api/platform",
-                                     "/api/quote/status", "/api/quote/cancel"})
+IDEMPOTENT_MUTATION_PATHS = frozenset({"/api/chat", "/api/chat/stream", "/api/fields", "/api/choose",
+                                     "/api/generate", "/api/confirm", "/api/preflight", "/api/tools/call",
+                                     "/api/platform", "/api/quote/status", "/api/quote/cancel"})
 
 
 def dispatch_post(path: str, body: dict[str, object], agent: Agent):
@@ -683,7 +683,7 @@ def _dispatch_post(path: str, body: dict[str, object], agent: Agent):
                 return focus_snapshot(agent, body)
             return order_history_snapshot(agent.memory, agent.id)
         raise RequestError("已归档订单只读，请新建订单继续编辑", 409, "ORDER_ARCHIVED")
-    if path == "/api/chat" and len(str(body.get("text", ""))) > MAX_CHAT_CHARS:
+    if path in {"/api/chat", "/api/chat/stream"} and len(str(body.get("text", ""))) > MAX_CHAT_CHARS:
         # Payload validity (400) is checked before CAS semantics (409): the
         # client must fix the message itself; a refresh cannot shrink it.
         raise RequestError("消息内容过长，请拆分后发送", 400, "MESSAGE_TOO_LONG")
@@ -724,6 +724,7 @@ def _dispatch_post(path: str, body: dict[str, object], agent: Agent):
         "/api/session": lambda: session_snapshot(agent),
         "/api/session/context": lambda: agent.context_snapshot(_item_index(body)),
         "/api/chat": lambda: agent.chat(str(body.get("text", "")), body.get("patch"), _item_index(body)),
+        "/api/chat/stream": lambda: agent.chat(str(body.get("text", "")), body.get("patch"), _item_index(body)),
         "/api/choose": lambda: agent.choose(str(body.get("optionId", "")), _item_index(body)),
         "/api/generate": lambda: agent.generate(),
         "/api/confirm": lambda: agent.confirm(str(body.get("note", ""))),
@@ -936,11 +937,15 @@ def dispatch_get(path: str) -> dict[str, object] | None:
         match = re.fullmatch(r"(7|30|90)d?", raw_window)
         if not match:
             raise RequestError("window 参数仅支持 7d、30d 或 90d", code="INVALID_WINDOW")
+        window_days = int(match.group(1))
         store = session_memory().store
         loader = getattr(store, "load_tool_stats", None)
-        stats = (loader(int(match.group(1))) if callable(loader)
-                 else aggregate_tool_calls([], int(match.group(1))))
-        stats["message"] = "仅统计本机数据库中的工具调用记录，不会上传或共享。"
+        stats = (loader(window_days) if callable(loader)
+                 else aggregate_tool_calls([], window_days))
+        llm_loader = getattr(store, "load_llm_stats", None)
+        stats["llmSummary"] = (llm_loader(window_days) if callable(llm_loader)
+                               else aggregate_llm_calls([], window_days))
+        stats["message"] = "仅统计本机数据库中的工具与模型调用记录，不会上传或共享。"
         return stats
     if path == "/api/products":
         return catalog_payload()
@@ -1554,9 +1559,11 @@ class Handler(BaseHTTPRequestHandler):
             # multi-round tool conversation must not be cut down by the global
             # request deadline into 408 REQUEST_DEADLINE mid-turn.
             planner = planner_for_request()
-            if path == "/api/chat" and getattr(planner, "enabled", False):
+            if path in {"/api/chat", "/api/chat/stream"} and getattr(planner, "enabled", False):
                 self._extend_request_deadline(planner_chat_budget_seconds(planner))
             session_id = _session_id(body.get("sessionId"))
+            if path == "/api/chat/stream":
+                return self._handle_chat_stream(body, session_id, planner)
             if session_id:
                 # Lock before loading state so concurrent requests cannot read
                 # the same snapshot and overwrite each other's changes.
@@ -1672,6 +1679,121 @@ class Handler(BaseHTTPRequestHandler):
     def error_response(self, error: RequestError):
         return self.reply({"ok": False, "code": error.code, "message": error.message,
                            "requestId": getattr(self, "request_id", "")}, error.status)
+
+    def _begin_sse(self) -> None:
+        self._bound_response_timeout()
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "close")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Request-ID", getattr(self, "request_id", ""))
+        self.end_headers()
+
+    def _send_sse_event(self, event_name: str, payload: dict[str, Any]) -> bool:
+        try:
+            self._bound_response_timeout(allow_expired=(event_name == "error"))
+            data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+            frame = f"event: {event_name}\ndata: {data}\n\n".encode("utf-8")
+            self.wfile.write(frame)
+            self.wfile.flush()
+            return True
+        except (*CLIENT_ABORTS, DeadlineExceeded, OSError):
+            return False
+
+    def _handle_chat_stream(self, body: dict[str, object], session_id: str | None, planner: Any):
+        """Stream deterministic run stages and text deltas via SSE before final CAS reply."""
+        if len(str(body.get("text", ""))) > MAX_CHAT_CHARS:
+            raise RequestError("消息内容过长，请拆分后发送", 400, "MESSAGE_TOO_LONG")
+        operation_id = body.get("operationId")
+        if operation_id is not None and (
+                not isinstance(operation_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", operation_id)):
+            raise RequestError("operationId 格式无效", code="INVALID_OPERATION")
+
+        def run_locked(agent: Agent):
+            # Perform pre-flight validation BEFORE sending 200 SSE headers so 400/409
+            # conflicts surface with standard HTTP status codes.
+            if agent.state.get("orderStatus") == "archived":
+                raise RequestError("已归档订单只读，请新建订单继续编辑", 409, "ORDER_ARCHIVED")
+            expected_revision = body.get("expectedRevision")
+            if expected_revision is not None:
+                if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+                    raise RequestError("expectedRevision 必须是非负整数", code="INVALID_REVISION")
+                if expected_revision != agent.state.get("revision", 0):
+                    raise RequestError("订单已更新，请刷新后重试", 409, "REVISION_CONFLICT")
+            target_body = {key: body[key] for key in ("itemId", "itemIndex") if body.get(key) is not None}
+            if target_body and expected_revision is None:
+                raise RequestError("此操作需要 expectedRevision", code="REVISION_REQUIRED")
+            _resolve_item_target(agent, target_body)
+
+            self._begin_sse()
+            stream_broken = False
+
+            def emit_stage(event: dict[str, Any]) -> None:
+                nonlocal stream_broken
+                if stream_broken:
+                    return
+                if not self._send_sse_event("stage", {
+                    "step": event.get("step"),
+                    "status": event.get("status"),
+                    "detail": event.get("detail"),
+                    "tool": event.get("tool"),
+                    "round": event.get("round"),
+                }):
+                    stream_broken = True
+
+            def emit_delta(chunk: str) -> None:
+                nonlocal stream_broken
+                if stream_broken or not chunk:
+                    return
+                if not self._send_sse_event("delta", {"text": chunk}):
+                    stream_broken = True
+
+            agent._event_sink = emit_stage
+            agent._delta_sink = emit_delta
+            try:
+                result = dispatch_post("/api/chat/stream", body, agent)
+                if not stream_broken:
+                    self._send_sse_event("final", result)
+            except RequestError as error:
+                if not stream_broken:
+                    self._send_sse_event("error", {
+                        "ok": False, "status": error.status, "code": error.code,
+                        "message": error.message, "requestId": getattr(self, "request_id", ""),
+                    })
+            except DeadlineExceeded:
+                if not stream_broken:
+                    self._send_sse_event("error", {
+                        "ok": False, "status": 408, "code": "REQUEST_DEADLINE",
+                        "message": "请求总时限已到，请核对订单状态后重试",
+                        "requestId": getattr(self, "request_id", ""),
+                    })
+            except (RevisionConflictError, StoreConflictError):
+                if not stream_broken:
+                    self._send_sse_event("error", {
+                        "ok": False, "status": 409, "code": "REVISION_CONFLICT",
+                        "message": "订单已更新，请刷新后重试",
+                        "requestId": getattr(self, "request_id", ""),
+                    })
+            except Exception:
+                LOGGER.exception("SSE chat stream failed requestId=%s", self.request_id)
+                if not stream_broken:
+                    self._send_sse_event("error", {
+                        "ok": False, "status": 500, "code": "AGENT_ERROR",
+                        "message": "本次处理失败，请重试",
+                        "requestId": getattr(self, "request_id", ""),
+                    })
+            return None
+
+        if session_id:
+            with _session_guard(session_id):
+                agent = Agent(session_memory(), session_id, planner=planner)
+                return run_locked(agent)
+        agent = Agent(session_memory(), planner=planner)
+        with _session_guard(agent.id):
+            return run_locked(agent)
 
     def _bound_response_timeout(self, allow_expired: bool = False) -> None:
         try:

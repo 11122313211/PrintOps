@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tier:
+        description: "Release tier label (reference or stable)"
+        required: false
+        default: "reference"
+
+permissions:
+  contents: write
+
+jobs:
+  release-gate-and-package:
+    name: Gate · Build Source/Wheel · Draft Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Run full dev gate (tests, eval, knowledge, MCP, arch, secret, repo guards)
+        run: python scripts/dev_check.py
+
+      - name: Run reference-tier release evaluation gate
+        env:
+          PYTHONPATH: "."
+        run: python tests/evaluate_agent.py --release-gate --tier reference
+
+      - name: Verify VERSION matches tag (if tag ref)
+        shell: bash
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          echo "VERSION=${VER}" >> "$GITHUB_ENV"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if [[ "${TAG}" != "v${VER}" && "${TAG}" != v${VER}-* ]]; then
+              echo "Tag ${TAG} does not match VERSION (${VER})" >&2
+              exit 1
+            fi
+            echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
+          else
+            echo "RELEASE_TAG=v${VER}-reference" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Python sdist/wheel and canonical source zip
+        shell: bash
+        run: |
+          mkdir -p dist
+          python -m pip install --upgrade build
+          python -m build --outdir dist/
+          git archive --format=zip --prefix="PrintOps-${RELEASE_TAG}/" HEAD -o "dist/PrintOps-${RELEASE_TAG}-source.zip"
+          (cd dist && sha256sum ./* > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Upload release distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: printops-${{ env.RELEASE_TAG }}-dist
+          path: dist/
+
+      - name: Create draft GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "${RELEASE_TAG}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "${RELEASE_TAG}" dist/* \
+            --draft ${PRERELEASE_FLAG} \
+            --title "PrintOps ${RELEASE_TAG}" \
+            --notes $'Automated build verified by scripts/dev_check.py and reference evaluation gate.\n\n- Boundary notice: cost estimations are illustrative reference ranges only and do not constitute formal supplier quotes.\n- Human confirmation gate: orders and handoff documents require explicit manual confirmation; no live supplier network submission occurs.\n- Verify archive integrity with `sha256sum -c SHA256SUMS.txt`.'

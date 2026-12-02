@@ -34,6 +34,7 @@ MAX_PLANNER_LEDGER_BYTES = 48 * 1024
 MAX_RUN_EVENTS = 64
 MAX_RUN_HISTORY = 20
 MAX_QUOTE_REQUESTS = 40
+MAX_FIELD_TOMBSTONES = 32
 QUOTE_ACTIVE_STATUSES = {"awaiting_human_confirmation", "confirmed"}
 # Planner tool receipts carrying one of these statuses failed outright; a
 # deterministic retry with canonical local arguments may still succeed.
@@ -131,6 +132,7 @@ class Memory:
                 "handoff": None, "confirmation": {"status": "not_ready"},
                 "fieldMeta": {}, "conflicts": [], "lastRun": None, "runHistory": [],
                 "rejectedFields": [],
+                "fieldTombstones": [],
                 "toolReceipts": [],
                 "planMeta": {},
                 "workflowStage": "collect", "activeItemIndex": None, "itemOptions": {},

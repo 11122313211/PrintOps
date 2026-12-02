@@ -1,0 +1,517 @@
+{
+  "version": "1.0",
+  "description": "Offline VCR cassettes covering real OpenAI-compatible protocol flows, dynamic schemas, context clearing, and strong-model unblocking.",
+  "cases": [
+    {
+      "name": "vcr-native-batch-patch-and-recommend",
+      "tag": "native_tools",
+      "setup": [],
+      "turns": [{"text": "按常规做批名片，500张，90×54mm，300g铜版纸，双面四色，下周内"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1120, "completion_tokens": 64, "total_tokens": 1184},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_patch_1",
+                    "type": "function",
+                    "function": {
+                      "name": "propose_order_patch",
+                      "arguments": "{\"patch\":{\"productType\":\"名片\",\"quantity\":\"500张\",\"size\":\"90×54mm\",\"paper\":\"300g铜版纸\",\"printing\":\"双面四色\",\"deadline\":\"下周内\"}}"
+                    }
+                  },
+                  {
+                    "id": "call_rec_1",
+                    "type": "function",
+                    "function": {
+                      "name": "recommend_processes",
+                      "arguments": "{}"
+                    }
+                  }
+                ]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1350, "completion_tokens": 58, "total_tokens": 1408},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已为你整理名片规格并生成三档工艺方案，可在右侧对比。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"productType": "名片", "quantity": "500 张", "size": "90×54 mm"},
+        "protocolMode": "native_tools",
+        "toolTraceContains": ["调用工具：propose_order_patch", "调用工具：recommend_processes"],
+        "replyContains": ["三档工艺方案"],
+        "requireFinOpsTokens": true
+      }
+    },
+    {
+      "name": "vcr-json-fallback-downgrade",
+      "tag": "json_fallback",
+      "setup": [],
+      "turns": [{"text": "做500张单页，A4，157g铜版纸，双面四色，下周内"}],
+      "responses": [
+        {"status": 400, "body": {"error": "native tools unsupported"}},
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 980, "completion_tokens": 42, "total_tokens": 1022},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"\",\"patch\":{},\"tool\":{\"name\":\"recommend_processes\",\"arguments\":{}}}"
+              }
+            }]
+          }
+        },
+        {"status": 400, "body": {"error": "native tools unsupported"}},
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1150, "completion_tokens": 45, "total_tokens": 1195},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已通过兼容模式生成单页工艺方案。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"productType": "单页", "size": "210×297 mm"},
+        "protocolMode": "json_fallback",
+        "toolTraceContains": ["调用工具：recommend_processes"],
+        "replyContains": ["兼容模式"]
+      }
+    },
+    {
+      "name": "vcr-dynamic-schema-pvc-card",
+      "tag": "dynamic_schema",
+      "setup": [{"type": "chat", "text": "做500张PVC卡，85.5×54mm，双面四色，下周内"}],
+      "turns": [{"text": "按常规制卡规格来"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 890, "completion_tokens": 55, "total_tokens": 945},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_pvc_1",
+                  "type": "function",
+                  "function": {
+                    "name": "propose_order_patch",
+                    "arguments": "{\"patch\":{\"productSpecs\":{\"cardType\":\"智能卡\",\"cardThickness\":\"0.76mm\"}}}"
+                  }
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1100, "completion_tokens": 40, "total_tokens": 1140},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已登记智能卡与 0.76mm 厚度并生成工艺方案。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"productType": "PVC卡", "productSpecs": {"cardType": "智能卡", "cardThickness": "0.76 mm"}},
+        "fieldMeta": {"productSpecs.cardType": {"source": "model", "confidence": 0.68}}
+      }
+    },
+    {
+      "name": "vcr-dynamic-schema-paper-cup",
+      "tag": "dynamic_schema",
+      "setup": [{"type": "chat", "text": "做10000个纸杯，9盎司，双面四色，下周内"}],
+      "turns": [{"text": "按常规热饮配置"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 920, "completion_tokens": 48, "total_tokens": 968},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_cup_1",
+                  "type": "function",
+                  "function": {
+                    "name": "propose_order_patch",
+                    "arguments": "{\"patch\":{\"productSpecs\":{\"cupMaterial\":\"单PE\",\"innerCoating\":\"需要内淋膜\"}}}"
+                  }
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1080, "completion_tokens": 36, "total_tokens": 1116},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已补齐纸杯材质与内淋膜参数。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"productType": "纸杯", "productSpecs": {"cupMaterial": "单PE", "innerCoating": "需要内淋膜"}}
+      }
+    },
+    {
+      "name": "vcr-v1-tombstone-no-resurrection",
+      "tag": "context_clearing",
+      "setup": [
+        {"type": "chat", "text": "做500张名片，90×54mm，300g铜版纸，双面四色，下周内"},
+        {"type": "edit_fields", "action": "clear", "fields": ["paper"]}
+      ],
+      "turns": [{"text": "请检查订单"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 950, "completion_tokens": 44, "total_tokens": 994},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_val_1",
+                  "type": "function",
+                  "function": {"name": "validate_order", "arguments": "{}"}
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1120, "completion_tokens": 40, "total_tokens": 1160},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"纸张/材料已清空，请重新指定需要的纸张。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"paper": ""},
+        "requireTombstoneInPrompt": true,
+        "replyContains": ["请重新指定"]
+      }
+    },
+    {
+      "name": "vcr-v2-stale-tool-isolation",
+      "tag": "context_clearing",
+      "setup": [{"type": "chat", "text": "做500张单页，A4，157g铜版纸，双面四色，下周内"}],
+      "turns": [{"text": "请先按当前数量估价看看，后续再调整"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 990, "completion_tokens": 38, "total_tokens": 1028},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_est_old",
+                  "type": "function",
+                  "function": {"name": "estimate_price", "arguments": "{}"}
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1180, "completion_tokens": 42, "total_tokens": 1222},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_patch_qty",
+                  "type": "function",
+                  "function": {
+                    "name": "propose_order_patch",
+                    "arguments": "{\"patch\":{\"quantity\":\"3000张\"}}"
+                  }
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1320, "completion_tokens": 44, "total_tokens": 1364},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_est_new",
+                  "type": "function",
+                  "function": {"name": "estimate_price", "arguments": "{}"}
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1410, "completion_tokens": 48, "total_tokens": 1458},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已按最新 3000 张重新完成参考估算。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"quantity": "3000 张"},
+        "requireNativeStaleMarker": true,
+        "replyContains": ["3000 张"]
+      }
+    },
+    {
+      "name": "vcr-a5-whatif-readonly",
+      "tag": "unblocking",
+      "setup": [
+        {"type": "chat", "text": "做500张单页，A4，157g铜版纸，双面四色，下周内"},
+        {"type": "choose", "optionId": "balanced"},
+        {"type": "set_preflight", "value": {"status": "ok", "ok": true, "stale": false, "fileName": "flyer.pdf"}}
+      ],
+      "turns": [{"text": "如果我把数量加到 2000 张，大概会便宜多少？"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 860, "completion_tokens": 52, "total_tokens": 912},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"只读试算完成：2000张折合单价更低，当前500张实单未修改。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"quantity": "500 张"},
+        "toolResultType": "pricing_simulation",
+        "replyContains": ["当前500张实单未修改"]
+      }
+    },
+    {
+      "name": "vcr-m3a-v3-negated-product-switch",
+      "tag": "unblocking",
+      "setup": [{"type": "chat", "text": "做500张名片，90×54mm，300g铜版纸，双面四色，下周内"}],
+      "turns": [{"text": "算了不做名片了，改成做包装盒，尺寸100×80×50mm"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 900, "completion_tokens": 46, "total_tokens": 946},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已切换为包装盒，请补充盒型结构与用纸。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {"productType": "包装盒"},
+        "workflowStage": "clarify"
+      }
+    },
+    {
+      "name": "vcr-low-confidence-gate-blocks-quote",
+      "tag": "safety_gate",
+      "setup": [],
+      "turns": [{"text": "请帮我向平台询价，做500张单页，A4，157g铜版纸，双面四色，下周内"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 960, "completion_tokens": 50, "total_tokens": 1010},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [
+                  {
+                    "id": "call_p_low",
+                    "type": "function",
+                    "function": {
+                      "name": "propose_order_patch",
+                      "arguments": "{\"patch\":{\"paper\":\"200g铜版纸\"}}"
+                    }
+                  },
+                  {
+                    "id": "call_q_blocked",
+                    "type": "function",
+                    "function": {"name": "request_supplier_quote", "arguments": "{}"}
+                  }
+                ]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1150, "completion_tokens": 44, "total_tokens": 1194},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"模型修改的纸张尚未确认，需先人工确认后再询价。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "toolTraceContains": ["工具阻断：request_supplier_quote"],
+        "toolResultReason": "low_confidence"
+      }
+    },
+    {
+      "name": "vcr-explain-print-term",
+      "tag": "domain",
+      "setup": [],
+      "turns": [{"text": "哑粉纸和铜版纸有什么区别"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 780, "completion_tokens": 30, "total_tokens": 810},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_exp_1",
+                  "type": "function",
+                  "function": {
+                    "name": "explain_print_term",
+                    "arguments": "{\"question\":\"哑粉纸和铜版纸有什么区别\"}"
+                  }
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 940, "completion_tokens": 46, "total_tokens": 986},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"铜版纸光泽度高、色彩亮丽；哑粉纸柔和不反光，适合阅读画册。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "toolTraceContains": ["调用工具：explain_print_term"],
+        "replyContains": ["哑粉纸"]
+      }
+    },
+    {
+      "name": "vcr-responses-api-shape",
+      "tag": "protocol",
+      "setup": [],
+      "turns": [{"text": "做500张名片，90×54mm，300g铜版纸，双面四色，下周内"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"input_tokens": 910, "output_tokens": 35, "total_tokens": 945},
+            "output": [
+              {"type": "function_call", "call_id": "resp_rec_1", "name": "recommend_processes", "arguments": "{}"}
+            ]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"input_tokens": 1100, "output_tokens": 40, "total_tokens": 1140},
+            "output_text": "{\"reply\":\"Responses 接口已完成方案推荐。\",\"patch\":{},\"tool\":null}"
+          }
+        }
+      ],
+      "assertions": {
+        "protocolMode": "responses_function_call",
+        "toolTraceContains": ["调用工具：recommend_processes"],
+        "requireFinOpsTokens": true
+      }
+    },
+    {
+      "name": "vcr-multi-product-scoped-patch",
+      "tag": "multi_product",
+      "setup": [{"type": "chat", "text": "做500张名片和1000张海报"}],
+      "turns": [{"text": "处理第2项，帮我核对并推荐海报方案"}],
+      "responses": [
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 980, "completion_tokens": 56, "total_tokens": 1036},
+            "choices": [{
+              "message": {
+                "content": null,
+                "tool_calls": [{
+                  "id": "call_mp_1",
+                  "type": "function",
+                  "function": {
+                    "name": "propose_order_patch",
+                    "arguments": "{\"itemIndex\":1,\"patch\":{\"size\":\"A2\",\"paper\":\"157g铜版纸\",\"printing\":\"单面四色\",\"deadline\":\"下周内\"}}"
+                  }
+                }]
+              }
+            }]
+          }
+        },
+        {
+          "status": 200,
+          "body": {
+            "usage": {"prompt_tokens": 1160, "completion_tokens": 42, "total_tokens": 1202},
+            "choices": [{
+              "message": {
+                "content": "{\"reply\":\"已为第 2 项海报记录规格并生成推荐。\",\"patch\":{},\"tool\":null}"
+              }
+            }]
+          }
+        }
+      ],
+      "assertions": {
+        "order": {
+          "items": {
+            "0": {"productType": "名片", "size": ""},
+            "1": {"productType": "海报", "size": "420×594 mm"}
+          }
+        }
+      }
+    }
+  ]
+}

@@ -140,11 +140,13 @@ class PatchEngineMixin:
                     aliases.update({"quantity", "quantityValue", "quantityUnit"})
                 for alias in aliases:
                     parts = alias.split(".")
+                    prior_value = (target.get(parts[0]) or {}).get(parts[1]) if len(parts) == 2 else target.get(alias)
                     if len(parts) == 2:
                         target.setdefault(parts[0], {}).pop(parts[1], None)
                     else:
                         target[alias] = None if alias == "quantityValue" else ""
                     self.state.get("fieldMeta", {}).pop(prefix + alias, None)
+                    self._record_field_tombstone(prefix + alias, prior_value, action=action)
                     for candidate in self.state.get("fieldCandidates", []):
                         if candidate.get("field") == prefix + alias and candidate.get("status") != "rejected":
                             candidate["status"] = "rejected"
@@ -437,6 +439,45 @@ class PatchEngineMixin:
             for field in list(self.state.get("fieldMeta") or {}):
                 if field.startswith(spec_prefix):
                     self.state["fieldMeta"].pop(field, None)
+            # Clear stale candidates, advisory planMeta, rejectedFields, and tombstones
+            # belonging to the superseded product category (V3 context hygiene).
+            new_product = str(target.get("productType") or "").strip()
+            candidates = self.state.get("fieldCandidates")
+            if isinstance(candidates, list) and candidates:
+                cleaned_candidates = []
+                for candidate in candidates:
+                    if not isinstance(candidate, dict):
+                        continue
+                    cfield = str(candidate.get("field") or "")
+                    if meta_prefix and not cfield.startswith(meta_prefix):
+                        cleaned_candidates.append(candidate)
+                        continue
+                    if not meta_prefix and cfield.startswith("items."):
+                        cleaned_candidates.append(candidate)
+                        continue
+                    if cfield.startswith(spec_prefix):
+                        spec_key = cfield[len(spec_prefix):]
+                        if spec_key not in new_product_specs:
+                            continue
+                    if cfield == f"{meta_prefix}productType" and candidate.get("value") != new_product:
+                        continue
+                    cleaned_candidates.append(candidate)
+                self.state["fieldCandidates"] = cleaned_candidates[-128:]
+            rejected_list = self.state.get("rejectedFields")
+            if isinstance(rejected_list, list) and rejected_list:
+                self.state["rejectedFields"] = [
+                    item for item in rejected_list
+                    if not (isinstance(item, str) and item.startswith("productSpecs.")
+                            and item[len("productSpecs."):] not in new_product_specs)
+                ]
+            tombstones = self.state.get("fieldTombstones")
+            if isinstance(tombstones, list) and tombstones:
+                self.state["fieldTombstones"] = [
+                    item for item in tombstones
+                    if not (isinstance(item, dict) and str(item.get("field") or "").startswith(spec_prefix)
+                            and str(item.get("field") or "")[len(spec_prefix):] not in new_product_specs)
+                ]
+            self.state["planMeta"] = {}
         if settle is not None:
             settle()
         # Deterministic conflict ordering: ``changed`` is a set, and hashing
@@ -928,7 +969,7 @@ class PatchEngineMixin:
             candidate["field"] = f"items.item-{target + 1}.{parts[2]}"
             candidate["scope"] = f"item-{target + 1}"
 
-    def _apply_plan(self, plan: dict[str, Any]) -> set[str]:
+    def _apply_plan(self, plan: dict[str, Any], *, item_index: int | None = None) -> set[str]:
         self._record_plan_meta(plan)
         patch = plan.get("patch") if isinstance(plan, dict) else None
         if not isinstance(patch, dict):
@@ -939,7 +980,10 @@ class PatchEngineMixin:
         field_evidence = self._normalize_field_evidence(plan.get("evidence"))
         self._record_rejected_fields(plan.get("rejectedFields"))
         items = self.state.get("order", {}).get("items")
-        active_index = self._item_index() if isinstance(items, list) and len(items) > 1 else None
+        if item_index is not None and isinstance(items, list) and len(items) > 1:
+            active_index = self._item_index(item_index)
+        else:
+            active_index = self._item_index() if isinstance(items, list) and len(items) > 1 else None
         if active_index is not None:
             changed = self._update_item(
                 active_index, patch, source="model", confidence=0.68,

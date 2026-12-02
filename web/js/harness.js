@@ -231,9 +231,18 @@ export function createTurnHarnessNode(turnMeta) {
           : (STEP_LABELS[event.step] || event.step || "步骤");
         main.append(el("strong", titleText));
         if (event.detail) main.append(el("small", event.detail));
+        if (event.status === "metrics") {
+          const metricBits = [];
+          if (event.protocol) metricBits.push(`协议 ${event.protocol}`);
+          if (Number(event.totalTokens) > 0) metricBits.push(`${event.totalTokens} tokens`);
+          if (Number(event.requestBytes) > 0) metricBits.push(`${(Number(event.requestBytes) / 1024).toFixed(1)} KB`);
+          if (event.truncated) metricBits.push("已裁剪");
+          if (metricBits.length) main.append(el("small", metricBits.join(" · ")));
+        }
         li.append(code, main);
-        if (Number.isFinite(Number(event.durationMs))) {
-          li.append(el("span", fmtMs(event.durationMs), "harness-trace-ms"));
+        const msValue = Number.isFinite(Number(event.durationMs)) ? event.durationMs : event.latencyMs;
+        if (Number.isFinite(Number(msValue))) {
+          li.append(el("span", fmtMs(msValue), "harness-trace-ms"));
         }
         traceList.append(li);
       }
@@ -386,7 +395,10 @@ export function createPendingIndicator() {
   const hint = el("small", "模型响应较慢时，可点击下方「停止」先回到输入。", "harness-pending-hint");
   hint.hidden = true;
 
-  bubble.append(head, line, hint);
+  const preview = el("p", "", "harness-pending-preview");
+  preview.hidden = true;
+
+  bubble.append(head, line, preview, hint);
   content.append(bubble);
   message.append(avatar, content);
 
@@ -399,6 +411,14 @@ export function createPendingIndicator() {
 
   return {
     node: message,
+    setStage: (text) => {
+      if (text) label.textContent = text;
+    },
+    appendDelta: (chunk) => {
+      if (!chunk) return;
+      preview.hidden = false;
+      preview.textContent += chunk;
+    },
     stop: () => {
       clearInterval(timer);
       message.remove();

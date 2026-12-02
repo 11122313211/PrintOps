@@ -603,7 +603,8 @@ class PlannerOrchestratorMixin:
         # hard obligations).
         explicit_recommendation = self._intent_fired(text, "recommendation")
         if required_names == ["recommend_processes"] and not explicit_recommendation \
-                and any(item.get("name") != "validate_order" and not item.get("stale")
+                and any(item.get("name") not in {"validate_order", "propose_order_patch"}
+                        and not item.get("stale")
                         and item.get("status") not in PLANNER_FAILURE_STATUSES
                         for item in self._planner_tool_receipts):
             required_names = []
@@ -725,23 +726,18 @@ class PlannerOrchestratorMixin:
         return None
 
     def _planner_order_digest(self) -> dict[str, Any]:
-        """Compact order view for the planner: present fields only.
+        """Compact order view for the planner: present fields + schema + clearing signals.
 
-        The full order (empty defaults, whole items lists) wastes tokens on
-        every call; the digest keeps the same field names so a proposed patch
-        still lands through the normal whitelist.
+        Shares projection/preflight/memory helpers with ``context_snapshot()``
+        so the built-in planner and MCP paths consume the same authoritative view.
         """
         order = self.state["order"]
         validation = validate_order(order)
-        digest: dict[str, Any] = {key: order[key] for key in LABELS if order.get(key)}
-        if order.get("quantityValue") is not None:
-            digest["quantityValue"] = order["quantityValue"]
+        active_index = self._item_index()
+        active_item = self._item_order(active_index) if active_index is not None else None
+        scoped_order = active_item or order
+        digest = self._context_order_projection(order, include_items=False)
         digest["platform"] = order.get("platform") or "generic"
-        dimensions = {key: value for key, value in (order.get("dimensions") or {}).items() if value}
-        if dimensions:
-            digest["dimensions"] = dimensions
-        if order.get("productSpecs"):
-            digest["productSpecs"] = order["productSpecs"]
         items = order.get("items") if isinstance(order.get("items"), list) else []
         if len(items) > 1:
             trimmed = []
@@ -759,10 +755,7 @@ class PlannerOrchestratorMixin:
             digest["items"] = trimmed
         digest["missingFields"] = list(validation.get("missing") or []) + list(validation.get("productMissing") or [])
         digest["workflowStage"] = self._workflow_stage(validation)
-        # Carry the small, persisted observations that matter on a later chat
-        # turn.  This avoids re-sending history or recomputing local tools just
-        # to remind the provider which options/file checks already exist.
-        active_index = self._item_index()
+        digest["knowledgeVersion"] = KNOWLEDGE_VERSION
         if active_index is not None:
             digest["activeItemIndex"] = active_index
         selected = (items[active_index].get("selectedOption")
@@ -771,17 +764,14 @@ class PlannerOrchestratorMixin:
                     else self.state.get("selectedOption"))
         if isinstance(selected, str) and selected:
             digest["selectedOption"] = selected[:128]
-        cached_options = self._context_options(self.state,
-                                                self._item_order(active_index) if active_index is not None else None)
+        cached_options = self._context_options(self.state, active_item)
         if cached_options:
-            digest["availableOptions"] = self._planner_compact_value(cached_options)
-        cached_preflight = self._context_preflight(
-            self.state, self._item_order(active_index) if active_index is not None else None)
+            digest["availableOptions"] = self._compact_options_summary(cached_options)
+        cached_preflight = self._compact_preflight_summary(self._context_preflight(self.state, active_item))
         if cached_preflight:
             digest["preflight"] = self._planner_compact_value(cached_preflight)
         capability = self._context_capability(
-            match_supplier_capability(self._item_order(active_index) if active_index is not None else order,
-                                      order.get("platform")))
+            match_supplier_capability(scoped_order, order.get("platform")))
         digest["supplierCapability"] = self._planner_compact_value(capability)
         quote = self._quote_request()
         if isinstance(quote, dict):
@@ -789,7 +779,23 @@ class PlannerOrchestratorMixin:
                 key: quote[key] for key in ("requestId", "status", "platformId", "itemId", "itemIndex")
                 if key in quote and isinstance(quote[key], (str, int, float, bool))
             }
+        schema = self._active_product_schema(scoped_order.get("productType"))
+        if schema is not None:
+            digest["activeProductSchema"] = schema
+        digest.update(self._context_memory_signals(scoped_order, active_index))
         return digest
+
+    @staticmethod
+    def _planner_stage_guidance(workflow_stage: str) -> str:
+        """Progressive stage hints mirroring .dsh/skills/ without changing the prompt anchor."""
+        return {
+            "collect": "补全数量、成品尺寸、纸张/材料、印刷颜色、交期等核心生产字段，必要时调用 validate_order。",
+            "clarify": "按 activeProductSchema 补齐品类专属参数，提醒低置信待确认字段（<0.75），勿跳过校验。",
+            "recommend": "核心字段已齐，优先比较或推荐工艺方案，引导用户确认选定方案。",
+            "preflight": "结合预检结果提示出血、尺寸偏差或低清线索，未上传文件需标明待交付。",
+            "quote": "核对本地参考估算或待确认询价状态，明确估算不等于供应商正式报价。",
+            "confirm": "引导核对全量规格与未决事项，提示需人工明确确认交接单后方可导出。",
+        }.get(workflow_stage, "")
 
     def _ask_planner(self, text: str, tool_result: dict[str, Any] | None = None,
                      tool_call: dict[str, Any] | None = None,
@@ -803,6 +809,7 @@ class PlannerOrchestratorMixin:
         """
         history = self.state["messages"][:-1]
         digest = self._planner_order_digest()
+        tools = self.planner_tools(include_patch_tool=True)
         kwargs: dict[str, Any] = {}
         if tool_result is not None:
             kwargs["tool_result"] = tool_result
@@ -816,8 +823,15 @@ class PlannerOrchestratorMixin:
             kwargs["allow_tools"] = False
         if synthesis:
             kwargs["synthesis"] = True
+        stage_guidance = self._planner_stage_guidance(str(digest.get("workflowStage") or ""))
+        if stage_guidance:
+            kwargs["stage_guidance"] = stage_guidance
+        delta_sink = getattr(self, "_delta_sink", None)
+        if callable(delta_sink):
+            kwargs["stream_delta"] = delta_sink
+        result: dict[str, Any] | None = None
         try:
-            return self.planner.plan(text, digest, self.planner_tools(), history, **kwargs)
+            result = self.planner.plan(text, digest, tools, history, **kwargs)
         except TypeError:
             # Retry with the newest compatibility subset first, then fall back
             # to the original four positional arguments.
@@ -829,20 +843,44 @@ class PlannerOrchestratorMixin:
             ):
                 reduced = {key: kwargs[key] for key in keys if key in kwargs}
                 try:
-                    return self.planner.plan(text, digest, self.planner_tools(), history, **reduced)
+                    result = self.planner.plan(text, digest, tools, history, **reduced)
+                    break
                 except TypeError:
                     continue
                 except Exception:
                     if hasattr(self.planner, "last_error"):
                         self.planner.last_error = "模型调用异常"
                     return None
-            if hasattr(self.planner, "last_error"):
-                self.planner.last_error = "模型调用参数不兼容"
-            return None
+            else:
+                if hasattr(self.planner, "last_error"):
+                    self.planner.last_error = "模型调用参数不兼容"
+                return None
         except Exception:
             if hasattr(self.planner, "last_error"):
                 self.planner.last_error = "模型调用异常"
             return None
+        self._record_planner_metrics()
+        return result
+
+    def _record_planner_metrics(self) -> None:
+        """Record sanitized scalar FinOps telemetry onto runTrace and local store."""
+        metrics = getattr(self.planner, "last_metrics", None)
+        if not isinstance(metrics, dict) or not metrics:
+            return
+        safe_extra: dict[str, Any] = {}
+        for key in ("protocol", "requestBytes", "truncated", "latencyMs",
+                    "promptTokens", "completionTokens", "totalTokens"):
+            val = metrics.get(key)
+            if val is not None:
+                safe_extra[key] = val
+        if safe_extra:
+            self._event("plan", "metrics", "模型调用指标", **safe_extra)
+        try:
+            recorder = getattr(getattr(self.memory, "store", None), "record_llm_call", None)
+            if callable(recorder):
+                recorder({**metrics, "session_id": self.id, "run_id": self.run_id})
+        except Exception:
+            pass
 
     def _planner_tool_fallback(self, name: str, result: Any) -> str:
         """Give the user a useful answer if the second synthesis call fails."""
@@ -888,6 +926,8 @@ class PlannerOrchestratorMixin:
                     else "当前订单暂不能生成询价请求。")
         if name == "match_supplier_capability":
             return "已完成供应商能力匹配，请查看支持项与待确认项。"
+        if name == "propose_order_patch":
+            return "已记录候选字段更新，请在右侧订单栏核对与确认。"
         if isinstance(result, dict) and result.get("message"):
             return str(result["message"])
         return "工具已完成处理，请查看订单面板中的结果。"

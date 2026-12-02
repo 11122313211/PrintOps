@@ -23,7 +23,7 @@
 `VERSION` 为 `1.6.0`。本轮在 v1.5.0 全 18 类条件计价与 123 例合成评测基础上，完成：
 - **架构与安全收口**：`printops/` 分层包与 19 模块原生 ESM 前端重构、`scripts/arch_guard.py` 架构守卫、Agent Harness 工作台升级、安全加固批（TD-26 Host 白名单 / TD-27 禁 3xx 重定向 / TD-28 健壮性四批修复）与 TD-25 双轨 `workflowStage` 零分歧对齐。
 - **三大印刷智能能力**：① 交互式规格与印前蓝图引擎（`web/js/blueprint.js`：平面裁切/出血/安全边、折页折痕分幅、画册参考书脊与骑马钉预警、包装盒 3D 等轴测线框、PDF 尺寸叠层，联动 `web/workcard.js` 工单小卡缩略蓝图）；② 浏览器原生 `DecompressionStream("deflate")` 解析 `FlateDecode` 压缩 PDF 对象流（`web/js/pdf_parser.js`）+ 服务端跨字段页数/实测出血/多页一致性硬校验 + 多产品按 `itemId` 隔离预览；③ 量价拐点模拟器 & 工艺 What-If 只读试算器（`printops/pricing/simulator.py` + `GET/POST /api/pricing/simulate` + `web/js/pricing_simulator.js`，切换视图仅发 GET 零 POST、显式写入走 `/api/fields` CAS）。
-- **验证与门槛**：`dev_check.py` 八步全绿（669 项 Python 单测 / 123 例合成评测），Chromium 6 套件共 93 项通过；发布口径维持**参考版**层级（`--release-gate --tier reference` 退出码 0）；稳定版门槛（真实语料 ≥20 例、8 人真人走查）保持组织性阻断；登记册未偿项为 TD-09/TD-24（及可选安全项 TD-14/15/16）。完整记录见 [CHANGELOG](../CHANGELOG.md)。
+- **验证与门槛**：`dev_check.py` 八步全绿（669 项 Python 单测 / 123 例合成评测），Chromium 6 套件共 93 项通过；发布口径维持**参考版**层级（`--release-gate --tier reference` 退出码 0）；稳定版门槛（真实语料 ≥20 例、8 人真人走查）保持组织性阻断；v1.6.0 后 Unreleased 已陆续推进上下文清零（V1–V4）、18 品类 Schema 动态注入、A5/M3a/propose_order_patch 强模型解耦、TD-09/TD-24 偿还、FinOps 观测、离线 VCR 评测（`scripts/eval_live_llm.py`）、`POST /api/chat/stream` SSE 流式回复、`printops.llm` 跨层解耦与 `.github/workflows/release.yml` 打包流水线，登记册仅保留可选安全项 TD-14/15/16 与长期豁免监测项 TD-22。完整记录见 [CHANGELOG](../CHANGELOG.md)。
 
 ### v1.5.0 薄背包（已完成）
 
@@ -156,10 +156,9 @@ v1.5 计划内两条任务卡已完成并迁入登记册 B.5（证据见趋势�
 
 后续口径：
 
-- **已清零**：TD-25 估价意图两轨 workflowStage 分歧已于 1.6.0 收口（`scripts/compare_modes.py` `KNOWN_DIVERGENCES` 清零，10 组双轨差分用例零等价面分歧）。
+- **已清零 / 已偿还（Unreleased）**：TD-25 估价意图两轨 workflowStage 分歧已于 1.6.0 收口（`scripts/compare_modes.py` `KNOWN_DIVERGENCES` 清零）；TD-09（行业风险规则：压痕裂纹、深底爆裂、专色提示）、TD-24（NFKC 全角标点子句窗口映射）、`printops.llm` 反向领域依赖解耦、`POST /api/chat/stream` SSE 流式响应与 `.github/workflows/release.yml` 自动化打包已于 1.6.0 后 Unreleased 落地。
 - **可选（不承诺）**：TD-14/15/16 安全硬化（SSRF 窗口、Key 明文存储、静态白名单回归常青）。
-- **待排期**：TD-09 行业风险规则（依赖可溯源来源，V5-02 勘误清单为其提供首批具体条目）、TD-24 perception 子句窗口证据精度。
-- **明确不做**：app.js 模块化拆分（path-02 任务卡仅存档）、流式输出、供应商 sandbox/live 接入（当前无授权，沿用下述原边界）、真实语料与真人走查门槛（组织性阻断，稳定版发布检查按预期失败，见 [RELEASE_CHECKLIST](RELEASE_CHECKLIST.md)；可发布口径为**参考版**层级，市场参考价已封版转季度复核，记录见 `docs/plan/sd2000-price-probe-2026-11-21.md` 与 [市场标定采集模板](plan/market-rate-intake-template.md)）。
+- **明确不做**：供应商 sandbox/live 网络自动外发（当前无授权，沿用下述原边界）、真实语料与真人走查门槛跳过（组织性阻断，稳定版发布检查按预期失败，见 [RELEASE_CHECKLIST](RELEASE_CHECKLIST.md)；可发布口径为**参考版**层级，市场参考价已封版转季度复核，记录见 `docs/plan/sd2000-price-probe-2026-11-21.md` 与 [市场标定采集模板](plan/market-rate-intake-template.md)）。
 
 ### 供应商授权接入与真实价格校准
 

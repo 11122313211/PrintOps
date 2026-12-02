@@ -12,10 +12,10 @@ import uuid
 from typing import Any
 
 from printops.storage.contract import (STORE_CONTRACT_VERSION, StateNormalizer, StoreConflictError,
-                              TOOL_CALL_LOG_DISK_LIMIT, aggregate_tool_calls, change_event,
-                              get_state_normalizer, json_text, message_delta,
-                              normalize_tool_call_entry, prepare_record, summary, timestamp,
-                              tool_stats_cutoff)
+                               TOOL_CALL_LOG_DISK_LIMIT, aggregate_llm_calls, aggregate_tool_calls,
+                               change_event, get_state_normalizer, json_text, message_delta,
+                               normalize_llm_call_entry, normalize_tool_call_entry, prepare_record,
+                               summary, timestamp, tool_stats_cutoff)
 from printops.runtime.deadline import DeadlineExceeded, check_deadline, current_deadline, remaining
 
 
@@ -99,6 +99,15 @@ class SQLiteOrderStore:
                     item_index INTEGER, created_at TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS tool_call_log_tool ON tool_call_log(tool_name, created_at)")
             self._prune_tool_call_log(db)
+            db.execute("""CREATE TABLE IF NOT EXISTS llm_call_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, protocol TEXT NOT NULL,
+                    model TEXT NOT NULL DEFAULT '', status TEXT NOT NULL,
+                    truncated INTEGER NOT NULL DEFAULT 0, request_bytes INTEGER NOT NULL DEFAULT 0,
+                    latency_ms INTEGER NOT NULL DEFAULT 0, prompt_tokens INTEGER,
+                    completion_tokens INTEGER, total_tokens INTEGER,
+                    session_id TEXT, run_id TEXT, created_at TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS llm_call_log_created ON llm_call_log(created_at)")
+            self._prune_llm_call_log(db)
             for row in db.execute("SELECT id, state FROM sessions WHERE id NOT IN (SELECT session_id FROM orders)").fetchall():
                 try:
                     state = json.loads(row["state"])
@@ -344,6 +353,39 @@ class SQLiteOrderStore:
             rows = db.execute("SELECT tool_name, status, reason, duration_ms FROM tool_call_log"
                               " WHERE created_at >= ?", (tool_stats_cutoff(window_days),)).fetchall()
         return aggregate_tool_calls([dict(row) for row in rows], window_days)
+
+    def record_llm_call(self, entry: dict[str, Any]) -> None:
+        """Append one FinOps planner call row; bounded ring separate from audit_log."""
+        record = normalize_llm_call_entry(entry)
+        with self._db() as db:
+            db.execute(
+                "INSERT INTO llm_call_log(protocol,model,status,truncated,request_bytes,latency_ms,"
+                "prompt_tokens,completion_tokens,total_tokens,session_id,run_id,created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (record["protocol"], record["model"], record["status"], 1 if record["truncated"] else 0,
+                 record["request_bytes"], record["latency_ms"], record["prompt_tokens"],
+                 record["completion_tokens"], record["total_tokens"], record["session_id"],
+                 record["run_id"], record["created_at"]),
+            )
+            self._prune_llm_call_log(db)
+
+    def _prune_llm_call_log(self, db) -> None:
+        db.execute("DELETE FROM llm_call_log WHERE id NOT IN"
+                   " (SELECT id FROM llm_call_log ORDER BY id DESC LIMIT ?)",
+                   (TOOL_CALL_LOG_DISK_LIMIT,))
+
+    def load_llm_stats(self, window_days: int) -> dict[str, Any]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT protocol, model, status, truncated, request_bytes, latency_ms,"
+                " prompt_tokens, completion_tokens, total_tokens FROM llm_call_log"
+                " WHERE created_at >= ?",
+                (tool_stats_cutoff(window_days),),
+            ).fetchall()
+        return aggregate_llm_calls(
+            [{**dict(row), "truncated": bool(row["truncated"])} for row in rows],
+            window_days,
+        )
 
     def export_order(self, order_id: str) -> dict[str, Any] | None:
         with self._db() as db:

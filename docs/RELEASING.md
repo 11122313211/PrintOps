@@ -30,9 +30,11 @@ git push origin main --tags
 
 推送后观察 GitHub Actions 四组合（windows 3.9/3.14 + ubuntu 两组合）全绿；若 CI 复现本机未复现的失败，先修复再重打标签，不带着红 CI 出 Release。
 
-## 4. GitHub Release 资产
+## 4. GitHub Release 资产与自动化工作流
 
-用 `git archive` 生成源码包并附校验和（打包产物 pipx/zipapp 仍属 [path-08](archive/plan/path-08-packaging.md) 顺延，当前只发源码包）：
+已配置 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（推送 `v*` 标签或手动 `workflow_dispatch` 触发）：自动校验 `VERSION` 与标签匹配、执行 `scripts/dev_check.py` 与 `tests/evaluate_agent.py --release-gate --tier reference`，并通过 `python -m build` 与 `git archive` 产出 `sdist`/`wheel`/源码 zip 与 `SHA256SUMS.txt`；打标签推送后默认生成带边界声明的 Release 草稿供人工核验后正式公开。
+
+本地也可使用 `git archive` 手工生成源码包并附校验和：
 
 ```bash
 git archive --format=zip --prefix=PrintOps-vX.Y.Z/ vX.Y.Z -o PrintOps-vX.Y.Z-source.zip
