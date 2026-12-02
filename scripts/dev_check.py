@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDE = r"(\.git|__pycache__|node_modules|\.venv|^venv|[/\\]data[/\\])"
+EXCLUDE = r"(\.git|__pycache__|node_modules|\.venv|^venv|[/\\]data[/\\]|[/\\]build[/\\]|[/\\]dist[/\\]|^build[/\\]|^dist[/\\])"
 
 
 def _run(name, argv):

@@ -5,16 +5,25 @@ background work, and backup expiration never implies audit expiration.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from printops.runtime.paths import resolve_data_dir_with_mode
+
+
+def _default_backup_directory() -> str:
+    data_dir, mode = resolve_data_dir_with_mode()
+    if mode == "dev":
+        return "data/backups"
+    return str(data_dir / "backups")
+
 
 @dataclass(frozen=True)
 class StoragePolicy:
-    backup_directory: str = "data/backups"
+    backup_directory: str = field(default_factory=_default_backup_directory)
     backup_interval_hours: int = 24
     backup_keep_count: int | None = None
     backup_max_age_days: int | None = None

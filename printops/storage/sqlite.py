@@ -17,14 +17,15 @@ from printops.storage.contract import (STORE_CONTRACT_VERSION, StateNormalizer, 
                                normalize_llm_call_entry, normalize_tool_call_entry, prepare_record,
                                summary, timestamp, tool_stats_cutoff)
 from printops.runtime.deadline import DeadlineExceeded, check_deadline, current_deadline, remaining
+from printops.runtime.paths import resolve_data_dir
 
 
 class SQLiteOrderStore:
     BUSY_TIMEOUT_MS = 5000
 
-    def __init__(self, path: str | Path = "data/agent.sqlite3", *,
+    def __init__(self, path: str | Path | None = None, *,
                  state_normalizer: StateNormalizer | None = None) -> None:
-        self.path = Path(path)
+        self.path = Path(path) if path is not None else (resolve_data_dir() / "agent.sqlite3")
         self._state_normalizer = state_normalizer
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._migrate()

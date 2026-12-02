@@ -15,10 +15,12 @@ import sys
 def configure(*, stdin: bool = False) -> None:
     streams = (sys.stdin, sys.stdout, sys.stderr) if stdin else (sys.stdout, sys.stderr)
     for stream in streams:
+        if stream is None:
+            continue
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is None:
             continue
         try:
             reconfigure(encoding="utf-8")
-        except (ValueError, OSError):
+        except (ValueError, OSError, AttributeError):
             pass

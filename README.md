@@ -34,6 +34,15 @@ PrintOps 面向市场、设计、采购等非印刷专业用户。先描述用�
 
 ## 快速开始
 
+### 方式一：Windows 桌面版（免安装 Python，推荐非技术用户）
+
+前往仓库 [GitHub Releases](https://github.com/11122313211/PrintOps/releases) 下载对应版本的 Windows 产物：
+- **标准安装版**（`PrintOps-v*-win64-setup.exe`）：向导式安装与桌面快捷方式，订单库与配置保存在 `%LOCALAPPDATA%\PrintOps\data\`（升级/卸载不丢历史订单）。
+- **绿色便携版**（`PrintOps-v*-win64-portable.zip`）：解压后双击 `PrintOps.exe` 即可运行（含 `PrintOps-MCP.exe`），数据随程序保存在同级 `data\` 目录。
+- 双击启动后程序以系统托盘常驻、自动拉起默认浏览器（再次双击直接唤醒已有页面，右键托盘可打开数据目录、查看日志或安全退出）。本机自行打包命令：`pip install -r packaging/requirements-build.txt && python scripts/build_windows.py --mode all --smoke`。
+
+### 方式二：从源码直接运行（开发者 / macOS / Linux）
+
 产品运行只需 **Python 3.9+** 和浏览器，不需要 npm、Playwright 或第三方 Python 包。
 
 ```bash

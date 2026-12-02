@@ -1,0 +1,3 @@
+# Build-time packaging dependencies ONLY.
+# PrintOps runtime (printops/ and generated executables) remains 100% Python stdlib-only.
+pyinstaller>=6.11.0,<7.0

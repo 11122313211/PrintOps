@@ -15,6 +15,7 @@ from printops.domain.order_model import (
     normalize_order_items,
     normalize_state,
 )
+from printops.runtime.paths import resolve_data_dir
 from printops.storage.contract import OrderStore, StoreConflictError
 from printops.storage.factory import create_store
 
@@ -74,9 +75,9 @@ class Memory:
     """
     BUSY_TIMEOUT_MS = 5000
 
-    def __init__(self, path: str | Path = "data/agent.sqlite3", *, store: OrderStore | None = None,
+    def __init__(self, path: str | Path | None = None, *, store: OrderStore | None = None,
                  mode: str | None = None) -> None:
-        self.path = Path(path)
+        self.path = Path(path) if path is not None else (resolve_data_dir() / "agent.sqlite3")
         self.store = store if store is not None else create_store(mode, self.path)
 
     def load(self, session_id: str) -> dict[str, Any]:

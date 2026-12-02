@@ -34,6 +34,15 @@ The initial study assigns one primary task to each of 8 non-expert participants 
 
 ## Quick start
 
+### Option 1: Windows Desktop Packages (No Python Required)
+
+Download the pre-built Windows binaries from [GitHub Releases](https://github.com/11122313211/PrintOps/releases):
+- **Installer (`PrintOps-v*-win64-setup.exe`)**: Inno Setup wizard with desktop/Start Menu shortcuts; order database and settings persist in `%LOCALAPPDATA%\PrintOps\data\` across upgrades and uninstalls.
+- **Portable ZIP (`PrintOps-v*-win64-portable.zip`)**: unzip and double-click `PrintOps.exe` (includes `PrintOps-MCP.exe`); data stays alongside the executable in `data\`.
+- `PrintOps.exe` runs with a native Windows system tray icon (zero third-party runtime dependencies), single-instance protection, automatic browser launch, and graceful shutdown. To build locally on Windows: `pip install -r packaging/requirements-build.txt && python scripts/build_windows.py --mode all --smoke`.
+
+### Option 2: Run from Source (Developers / macOS / Linux)
+
 Running the product requires **Python 3.9+** and a browser. npm, Playwright, and third-party Python packages are not runtime dependencies.
 
 ```bash

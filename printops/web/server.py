@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from copy import copy, deepcopy
 import json
 import logging
+import logging.handlers
 import math
 import os
 import re
@@ -20,6 +21,7 @@ import tempfile
 import threading
 import time
 import uuid
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -42,15 +44,24 @@ from printops.runtime.deadline import (CONTROL_SLOTS, DeadlineExceeded, Outbound
 from printops.runtime import stdio_utf8
 
 
-from printops.runtime.paths import REPO_ROOT as ROOT, WEB_ROOT as STATIC_ROOT
+from printops.runtime.paths import (
+    BUNDLE_ROOT,
+    DATA_DIR,
+    REPO_ROOT as ROOT,
+    STORAGE_MODE,
+    WEB_ROOT as STATIC_ROOT,
+    read_version,
+)
 # A deployment (systemd, read-only install directory, packaged app) may place
-# the session database outside the repository.  The default is unchanged.
-MEMORY_PATH = Path(os.getenv("PRINTOPS_MEMORY_PATH", "").strip() or (ROOT / "data/agent.sqlite3"))
+# the session database outside the repository.  In dev mode DATA_DIR == ROOT/data.
+MEMORY_PATH = Path(os.getenv("PRINTOPS_MEMORY_PATH", "").strip() or (DATA_DIR / "agent.sqlite3"))
 # The store is built on first use instead of at import: constructing it here
 # would raise before ``--check`` could explain an unusable path, leaving the
 # "session database is not writable" startup check unreachable.
 MEMORY: Memory | None = None
-LLM_CONFIG_PATH = ROOT / "data/llm_config.json"
+LLM_CONFIG_PATH = Path(
+    os.getenv("PRINTOPS_LLM_CONFIG_PATH", "").strip() or (DATA_DIR / "llm_config.json")
+)
 SAVED_LLM_CONFIG = read_saved_config(LLM_CONFIG_PATH)
 ALLOW_PRIVATE_LLM_HOSTS = os.getenv("PRINTOPS_ALLOW_PRIVATE_LLM_HOSTS", "").strip().lower() in {
     "1", "true", "yes", "on",
@@ -296,8 +307,9 @@ def _config_write_message(error: OSError) -> str:
         hint = hints.get(winerror)
         detail = f"（Windows 错误 {winerror}{'：' + hint if hint else ''}）"
     stage = getattr(error, "stage", "写入配置文件")
-    return (f"{stage}失败，无法写入本机配置文件 data/llm_config.json{detail}；"
-            "请检查 data 目录的写入权限，或确认同步盘/安全软件没有占用该文件")
+    config_path = getattr(error, "path", None) or str(LLM_CONFIG_PATH)
+    return (f"{stage}失败，无法写入本机配置文件 {config_path}{detail}；"
+            "请检查数据目录的写入权限，或确认同步盘/安全软件没有占用该文件")
 
 
 def update_llm_settings(body: dict[str, object],
@@ -1212,22 +1224,126 @@ def config_write_probe(directory: str | Path) -> str:
     return ""
 
 
-def configure_logging() -> None:
-    """Send operational logs to stderr; ``PRINTOPS_LOG_LEVEL`` overrides the level."""
+def _safe_write_line(message: str, *, err: bool = False) -> None:
+    """Print to stdout/stderr only when the stream exists (PyInstaller GUI sets them to None)."""
+    stream = sys.stderr if err else sys.stdout
+    if stream is None:
+        return
+    try:
+        print(message, file=stream, flush=True)
+    except OSError:
+        pass
+
+
+def apply_data_dir(directory: str | Path) -> Path:
+    """Redirect DATA_DIR, MEMORY_PATH, and LLM_CONFIG_PATH before the server starts."""
+    global DATA_DIR, STORAGE_MODE, MEMORY_PATH, MEMORY, LLM_CONFIG_PATH, SAVED_LLM_CONFIG, PLANNER
+    resolved = Path(directory).expanduser().resolve()
+    DATA_DIR = resolved
+    STORAGE_MODE = "cli"
+    os.environ["PRINTOPS_DATA_DIR"] = str(resolved)
+    if not os.getenv("PRINTOPS_MEMORY_PATH", "").strip():
+        MEMORY_PATH = resolved / "agent.sqlite3"
+    MEMORY = None
+    if not os.getenv("PRINTOPS_LLM_CONFIG_PATH", "").strip():
+        LLM_CONFIG_PATH = resolved / "llm_config.json"
+    SAVED_LLM_CONFIG = read_saved_config(LLM_CONFIG_PATH)
+    PLANNER = OpenAICompatiblePlanner(
+        SAVED_LLM_CONFIG.get("url", os.getenv("PRINTOPS_LLM_URL", "")),
+        SAVED_LLM_CONFIG.get("key", os.getenv("PRINTOPS_LLM_KEY", "")),
+        SAVED_LLM_CONFIG.get("model", os.getenv("PRINTOPS_LLM_MODEL", "")),
+        timeout=OpenAICompatiblePlanner._timeout_from_env(),
+        allow_private_hosts=ALLOW_PRIVATE_LLM_HOSTS,
+    )
+    return resolved
+
+
+def default_log_file() -> Path:
+    """Return the rotating operational log path under the active data directory."""
+    env_log = os.getenv("PRINTOPS_LOG_FILE", "").strip()
+    if env_log:
+        return Path(env_log).expanduser().resolve()
+    return DATA_DIR / "logs" / "printops.log"
+
+
+def configure_logging(*, log_file: str | Path | None = None,
+                      force_file: bool = False) -> Path | None:
+    """Send operational logs to stderr and/or a rotating file under DATA_DIR/logs.
+
+    In Windows GUI builds (``console=False``), ``sys.stderr`` is ``None``; we
+    automatically fall back to a UTF-8 rotating log file so startup and runtime
+    diagnostics are always preserved without raising on ``None.write``.
+    """
     level_name = os.getenv("PRINTOPS_LOG_LEVEL", "INFO").strip().upper()
     level = getattr(logging, level_name, None)
     if not isinstance(level, int) or isinstance(level, bool):
         level = logging.INFO
-    if not logging.getLogger().handlers:
-        logging.basicConfig(level=level, stream=sys.stderr,
-                            format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    formatter = logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s")
+    root_logger = logging.getLogger()
+    active_log_path: Path | None = None
+
+    wants_file = force_file or log_file is not None or bool(os.getenv("PRINTOPS_LOG_FILE", "").strip()) or sys.stderr is None
+    if wants_file:
+        target = Path(log_file).expanduser().resolve() if log_file is not None else default_log_file()
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            already = any(
+                isinstance(h, logging.handlers.RotatingFileHandler)
+                and Path(getattr(h, "baseFilename", "")).resolve() == target
+                for h in root_logger.handlers
+            )
+            if not already:
+                file_handler = logging.handlers.RotatingFileHandler(
+                    str(target), maxBytes=2 * 1024 * 1024, backupCount=3, encoding="utf-8",
+                )
+                file_handler.setFormatter(formatter)
+                file_handler.setLevel(level)
+                root_logger.addHandler(file_handler)
+            active_log_path = target
+        except OSError:
+            active_log_path = None
+
+    if sys.stderr is not None and not any(
+        isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler)
+        for h in root_logger.handlers
+    ):
+        stream_handler = logging.StreamHandler(sys.stderr)
+        stream_handler.setFormatter(formatter)
+        stream_handler.setLevel(level)
+        root_logger.addHandler(stream_handler)
+
+    if not root_logger.handlers:
+        root_logger.addHandler(logging.NullHandler())
+    root_logger.setLevel(level)
     LOGGER.setLevel(level)
+    return active_log_path
 
 
 def build_server(port: int, host: str = LOOPBACK_HOST,
                  max_connections: int | None = None) -> PrintOpsHTTPServer:
     """Bind the development-grade HTTP server to the loopback interface."""
     return PrintOpsHTTPServer((host, int(port)), Handler, max_connections=max_connections)
+
+
+def bind_server(port: int, *, host: str = LOOPBACK_HOST,
+                max_connections: int | None = None,
+                auto_port: bool = False,
+                max_attempts: int = 20) -> PrintOpsHTTPServer:
+    """Bind the loopback HTTP server, optionally advancing to a free nearby port."""
+    if not auto_port or int(port) == 0:
+        return build_server(port, host=host, max_connections=max_connections)
+    last_error: OSError | None = None
+    attempts = max(1, int(max_attempts))
+    for offset in range(attempts):
+        candidate = int(port) + offset
+        if candidate > 65535:
+            break
+        try:
+            return build_server(candidate, host=host, max_connections=max_connections)
+        except OSError as error:
+            last_error = error
+    assert last_error is not None
+    raise last_error
 
 
 def install_signal_handlers(server: Any, stream: Any = None) -> Callable[[], None]:
@@ -1245,7 +1361,11 @@ def install_signal_handlers(server: Any, stream: Any = None) -> Callable[[], Non
     def _handle(signum, frame) -> None:
         seen["count"] += 1
         if seen["count"] > 1:
-            print(f"PrintOps: 再次收到信号 {signum}，强制退出", file=log_stream, flush=True)
+            if log_stream is not None:
+                try:
+                    print(f"PrintOps: 再次收到信号 {signum}，强制退出", file=log_stream, flush=True)
+                except OSError:
+                    pass
             os._exit(128 + int(signum))
         LOGGER.info("收到停止信号 signal=%s，开始优雅关闭", signum)
         threading.Thread(target=server.shutdown, name="printops-graceful-shutdown",
@@ -1275,46 +1395,66 @@ def main(argv: list[str] | None = None) -> int:
                                      description="PrintOps 本地 HTTP API（纯标准库）")
     parser.add_argument("--port", type=int, default=None,
                         help=f"监听端口（默认 PRINTOPS_PORT，回退 {DEFAULT_PORT}）")
+    parser.add_argument("--data-dir", default=None,
+                        help="覆盖本地数据目录（订单库、模型配置与运行日志）")
+    parser.add_argument("--auto-port", action="store_true",
+                        help="若目标端口被占用，自动在后续 20 个回环端口中顺延")
+    parser.add_argument("--open-browser", action="store_true",
+                        help="服务就绪后自动用系统默认浏览器打开工作台")
     parser.add_argument("--check", action="store_true",
                         help="只运行启动自检（含端口探测）并退出，不提供服务")
     args = parser.parse_args(argv)
+    if args.data_dir:
+        apply_data_dir(args.data_dir)
     configure_logging()
     port = PORT if args.port is None else args.port
     if not 0 <= port <= 65535:
-        print(f"PrintOps 启动失败：端口 {port} 超出 0-65535", file=sys.stderr)
+        _safe_write_line(f"PrintOps 启动失败：端口 {port} 超出 0-65535", err=True)
         return 1
 
     problems = startup_checks(port if args.check else None)
     config_problem = config_write_probe(LLM_CONFIG_PATH.parent)
     if args.check:
-        print(json.dumps({"ok": not problems and not config_problem, "port": port,
-                          "memoryPath": str(memory_path()), "configPath": str(LLM_CONFIG_PATH),
-                          "configWritable": not config_problem,
-                          "problems": problems + ([config_problem] if config_problem else [])},
-                         ensure_ascii=False, allow_nan=False, separators=(",", ":")))
+        _safe_write_line(json.dumps({
+            "ok": not problems and not config_problem,
+            "port": port,
+            "version": read_version(),
+            "bundleRoot": str(BUNDLE_ROOT),
+            "dataDir": str(DATA_DIR),
+            "storageMode": STORAGE_MODE,
+            "memoryPath": str(memory_path()),
+            "configPath": str(LLM_CONFIG_PATH),
+            "configWritable": not config_problem,
+            "problems": problems + ([config_problem] if config_problem else []),
+        }, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
         return 1 if problems or config_problem else 0
     if problems:
         for problem in problems:
-            print(f"PrintOps 启动自检失败：{problem}", file=sys.stderr)
+            _safe_write_line(f"PrintOps 启动自检失败：{problem}", err=True)
         return 1
     if config_problem:
         LOGGER.warning("%s（模型设置将无法保存）", config_problem)
 
     try:
-        httpd = build_server(port)
+        httpd = bind_server(port, auto_port=bool(args.auto_port and args.port is None))
     except OSError as error:
-        print(f"PrintOps 启动失败：无法监听 {LOOPBACK_HOST}:{port}（{error}）。"
-              f"若端口被占用，可先结束占用进程（macOS: lsof -nP -iTCP:{port} -sTCP:LISTEN）"
-              f"或用 PRINTOPS_PORT 换端口。", file=sys.stderr)
+        _safe_write_line(
+            f"PrintOps 启动失败：无法监听 {LOOPBACK_HOST}:{port}（{error}）。"
+            f"若端口被占用，可先结束占用进程或用 PRINTOPS_PORT 换端口。",
+            err=True,
+        )
         return 1
 
     restore_signals = install_signal_handlers(httpd)
     try:
         bound_port = httpd.server_address[1]
-        LOGGER.info("listening url=http://localhost:%s maxConnections=%s pid=%s",
-                    bound_port, httpd.max_connections, os.getpid())
-        print(f"PrintOps order agent: http://localhost:{bound_port}")
-        print(f"本地访问令牌（curl 调试用 -H 'X-PrintOps-Token: ...'）：{ACCESS_TOKEN}")
+        url = f"http://localhost:{bound_port}"
+        LOGGER.info("listening url=%s maxConnections=%s pid=%s storageMode=%s dataDir=%s",
+                    url, httpd.max_connections, os.getpid(), STORAGE_MODE, DATA_DIR)
+        _safe_write_line(f"PrintOps order agent: {url}")
+        _safe_write_line(f"本地访问令牌（curl 调试用 -H 'X-PrintOps-Token: ...'）：{ACCESS_TOKEN}")
+        if args.open_browser:
+            threading.Timer(0.2, lambda: webbrowser.open(url)).start()
         httpd.serve_forever(poll_interval=0.25)
     finally:
         restore_signals()

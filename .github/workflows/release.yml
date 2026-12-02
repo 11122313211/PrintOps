@@ -16,9 +16,12 @@ permissions:
 
 jobs:
   release-gate-and-package:
-    name: Gate · Build Source/Wheel · Draft Release
+    name: Gate · Build Source/Wheel
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,9 +40,11 @@ jobs:
         run: python tests/evaluate_agent.py --release-gate --tier reference
 
       - name: Verify VERSION matches tag (if tag ref)
+        id: meta
         shell: bash
         run: |
           VER="$(tr -d '[:space:]' < VERSION)"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "VERSION=${VER}" >> "$GITHUB_ENV"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
@@ -47,38 +52,117 @@ jobs:
               echo "Tag ${TAG} does not match VERSION (${VER})" >&2
               exit 1
             fi
+            echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
             echo "RELEASE_TAG=${TAG}" >> "$GITHUB_ENV"
           else
+            echo "release_tag=v${VER}-reference" >> "$GITHUB_OUTPUT"
             echo "RELEASE_TAG=v${VER}-reference" >> "$GITHUB_ENV"
           fi
 
       - name: Build Python sdist/wheel and canonical source zip
         shell: bash
         run: |
-          mkdir -p dist
+          mkdir -p dist-source
           python -m pip install --upgrade build
-          python -m build --outdir dist/
-          git archive --format=zip --prefix="PrintOps-${RELEASE_TAG}/" HEAD -o "dist/PrintOps-${RELEASE_TAG}-source.zip"
-          (cd dist && sha256sum ./* > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
+          python -m build --outdir dist-source/
+          git archive --format=zip --prefix="PrintOps-${RELEASE_TAG}/" HEAD -o "dist-source/PrintOps-${RELEASE_TAG}-source.zip"
+          ls -lh dist-source/
 
-      - name: Upload release distribution artifacts
+      - name: Upload source/wheel artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: printops-${{ env.RELEASE_TAG }}-dist
-          path: dist/
+          name: printops-${{ steps.meta.outputs.release_tag }}-source
+          path: dist-source/
+
+  build-windows-exe:
+    name: Build & Smoke · Windows EXE (Portable + Setup)
+    needs: release-gate-and-package
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: "x64"
+
+      - name: Install build-time PyInstaller toolchain
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r packaging/requirements-build.txt
+
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $defaultPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not $iscc -and -not (Test-Path $defaultPath)) {
+            choco install innosetup --yes --no-progress
+          }
+
+      - name: Build Windows portable ZIP + Inno Setup installer and run isolated smoke tests
+        shell: pwsh
+        run: python scripts/build_windows.py --mode all --smoke
+
+      - name: Collect Windows distribution files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          Copy-Item dist\PrintOps-v*-win64-portable.zip dist-windows\
+          Copy-Item dist\PrintOps-v*-win64-setup.exe dist-windows\
+          Get-ChildItem dist-windows\
+
+      - name: Upload Windows executable artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-win64
+          path: dist-windows/
+
+  publish-release:
+    name: Checksums · Draft GitHub Release
+    needs: [release-gate-and-package, build-windows-exe]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download source/wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-source
+          path: release-assets/
+
+      - name: Download Windows executable artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-win64
+          path: release-assets/
+
+      - name: Generate unified SHA256SUMS.txt
+        shell: bash
+        run: |
+          (cd release-assets && sha256sum ./* > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Upload combined release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-all
+          path: release-assets/
 
       - name: Create draft GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release-gate-and-package.outputs.release_tag }}
+          VERSION: ${{ needs.release-gate-and-package.outputs.version }}
         shell: bash
         run: |
           PRERELEASE_FLAG=""
           if [[ "${RELEASE_TAG}" == *-* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          gh release create "${RELEASE_TAG}" dist/* \
+          gh release create "${RELEASE_TAG}" release-assets/* \
             --draft ${PRERELEASE_FLAG} \
             --title "PrintOps ${RELEASE_TAG}" \
-            --notes $'Automated build verified by scripts/dev_check.py and reference evaluation gate.\n\n- Boundary notice: cost estimations are illustrative reference ranges only and do not constitute formal supplier quotes.\n- Human confirmation gate: orders and handoff documents require explicit manual confirmation; no live supplier network submission occurs.\n- Verify archive integrity with `sha256sum -c SHA256SUMS.txt`.'
+            --notes $'Automated build verified by `scripts/dev_check.py`, `--release-gate --tier reference`, and isolated Windows executable smoke tests.\n\n### Windows Downloads (No Python Required)\n- **Installer (Recommended)**: `PrintOps-v'"${VERSION}"$'-win64-setup.exe` (installs shortcuts; order data persists in `%LOCALAPPDATA%\\PrintOps\\data` across upgrades/uninstalls)\n- **Portable ZIP**: `PrintOps-v'"${VERSION}"$'-win64-portable.zip` (unzip and double-click `PrintOps.exe`; includes `PrintOps-MCP.exe` and stores data in sibling `data\\`)\n- **SmartScreen notice**: Unsigned open-source binaries may trigger Windows Defender SmartScreen on first launch. Verify `SHA256SUMS.txt`, then choose **More info -> Run anyway**.\n\n### Product Boundary Notice\n- Cost estimations are illustrative reference ranges only and do not constitute formal supplier quotes.\n- Orders and handoff documents require explicit manual confirmation; no live supplier network submission occurs.\n- Verify archive integrity with `sha256sum -c SHA256SUMS.txt`.'

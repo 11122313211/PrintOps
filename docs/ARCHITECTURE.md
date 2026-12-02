@@ -17,6 +17,9 @@
 - `printops/agent/`：拆分为 `memory.py`、`provenance.py`、`patch_engine.py`、`planner_orchestrator.py`、`tool_gateway.py`、`delivery_lifecycle.py`、`context_projector.py`、`facade.py` 与兼容门面 `core.py`；
 - `printops/mcp/`：`server.py`（标准库 JSON-RPC stdio MCP server）；
 - `printops/web/`：`server.py`（轻量 HTTP API、只读 `GET/POST /api/pricing/simulate` 路由与防路径穿越的 `web/` 静态白名单）；
+- `printops/desktop/`：`win_tray.py`（纯标准库 `ctypes` 封装 Win32 系统托盘、单实例互斥锁与原生弹窗）、`launcher.py`（`PrintOps.exe` 桌面入口：自动端口顺延、拉起默认浏览器、无控制台日志轮转与优雅停机）与 `mcp_entry.py`（`PrintOps-MCP.exe` 入口）；
+- `printops/runtime/`：`paths.py` 采用“只读资源根 `BUNDLE_ROOT`（源码根或冻结态 `sys._MEIPASS`）+ 可写数据根 `DATA_DIR`（开发态 `data/`、便携态同级 `data/`、安装态 `%LOCALAPPDATA%\PrintOps\data`、或 `PRINTOPS_DATA_DIR` 覆写）”双根分离模型；
+- `packaging/` 与 `scripts/build_windows.py`：构建期 PyInstaller 共享目录多入口配置（`printops.spec`）、Inno Setup 6 安装脚本（`printops.iss`）与隔离目录端到端冒烟验证（仅构建期使用，运行时仍 100% 零第三方依赖）；
 - `scripts/`：离线门禁、知识复核、安全扫描、架构守卫（`arch_guard.py`）、双轨对比与 dsh/local host 运维脚本；
 - `web/`：无构建工具原生前端——`web/css/`（8 个多行模块化样式表，含 `blueprint.css` 与 `pricing-simulator.css`）、`web/js/`（19 个原生 ES Modules + `store.js` 单一状态源，含 `blueprint.js`、`pdf_parser.js` 与 `pricing_simulator.js`）、`markdown.js`、`workbench.js`、`journey.js`、`workcard.js`。
 

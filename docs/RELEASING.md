@@ -32,7 +32,17 @@ git push origin main --tags
 
 ## 4. GitHub Release 资产与自动化工作流
 
-已配置 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（推送 `v*` 标签或手动 `workflow_dispatch` 触发）：自动校验 `VERSION` 与标签匹配、执行 `scripts/dev_check.py` 与 `tests/evaluate_agent.py --release-gate --tier reference`，并通过 `python -m build` 与 `git archive` 产出 `sdist`/`wheel`/源码 zip 与 `SHA256SUMS.txt`；打标签推送后默认生成带边界声明的 Release 草稿供人工核验后正式公开。
+已配置 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（推送 `v*` 标签或手动 `workflow_dispatch` 触发）：
+1. **门禁与源码打包（`ubuntu-latest`）**：校验 `VERSION` 与标签匹配、执行 `scripts/dev_check.py` 与 `tests/evaluate_agent.py --release-gate --tier reference`，产出 `sdist`/`wheel`/源码 zip；
+2. **Windows 可执行文件构建与冒烟（`windows-latest`）**：在门禁全绿后通过 `scripts/build_windows.py --mode all --smoke` 产出绿色便携包 `PrintOps-vX.Y.Z-win64-portable.zip`（含 `PrintOps.exe` + `PrintOps-MCP.exe`）与 Inno Setup 安装包 `PrintOps-vX.Y.Z-win64-setup.exe`，并在无源码隔离临时目录自动验证便携自检、HTTP 建单落盘、安装态目录回落及 MCP JSON-RPC 握手；
+3. **统一校验与草稿发布**：汇总全部 Linux/Windows 资产生成统一 `SHA256SUMS.txt`；打标签推送后默认生成带 Windows 下载指引、SmartScreen 提示与合规边界声明的 GitHub Release 草稿，供人工核验后正式公开。
+
+本地 Windows 构建命令（仅需在独立虚拟环境安装构建期依赖 `packaging/requirements-build.txt`，运行时仍零第三方依赖）：
+
+```bash
+python -m pip install -r packaging/requirements-build.txt
+python scripts/build_windows.py --mode all --smoke
+```
 
 本地也可使用 `git archive` 手工生成源码包并附校验和：
 
