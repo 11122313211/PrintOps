@@ -75,10 +75,12 @@ jobs:
           path: dist-source/
 
   build-windows-exe:
-    name: Build & Smoke · Windows EXE (Portable + Setup)
+    name: Build, Sign & Smoke · Windows EXE (Portable + Setup)
     needs: release-gate-and-package
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.sign-state.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,6 +88,19 @@ jobs:
         with:
           python-version: "3.12"
           architecture: "x64"
+
+      - name: Resolve code-signing configuration
+        id: sign-state
+        shell: pwsh
+        run: |
+          $enabled = "${{ vars.SIGNPATH_ENABLED }}" -eq "true" -and -not [string]::IsNullOrWhiteSpace("${{ vars.SIGNPATH_ORGANIZATION_ID }}")
+          if ($enabled) {
+            "signed=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "SignPath Foundation code signing is ENABLED."
+          } else {
+            "signed=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "SignPath Foundation code signing is not enabled yet; producing unsigned artifacts."
+          }
 
       - name: Install build-time PyInstaller toolchain
         shell: pwsh
@@ -102,9 +117,97 @@ jobs:
             choco install innosetup --yes --no-progress
           }
 
-      - name: Build Windows portable ZIP + Inno Setup installer and run isolated smoke tests
+      - name: Step 1 · Build PrintOps.exe and PrintOps-MCP.exe (PyInstaller shared onedir)
         shell: pwsh
-        run: python scripts/build_windows.py --mode all --smoke
+        run: python scripts/build_windows.py --mode binaries
+
+      - name: Step 2a · Stage unsigned inner executables for SignPath
+        if: steps.sign-state.outputs.signed == 'true'
+        id: upload-unsigned-binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-unsigned-binaries
+          path: |
+            dist/PrintOps/PrintOps.exe
+            dist/PrintOps/PrintOps-MCP.exe
+          retention-days: 1
+
+      - name: Step 2b · Sign inner executables via SignPath Foundation
+        if: steps.sign-state.outputs.signed == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'printops' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_BINARIES_ARTIFACT_CONFIG || 'printops-binaries-zip' }}
+          github-artifact-id: ${{ steps.upload-unsigned-binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-binaries
+
+      - name: Step 2c · Apply and verify signed inner executables
+        if: steps.sign-state.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $zips = Get-ChildItem -Path signed-binaries -Filter *.zip -Recurse
+          foreach ($z in $zips) {
+            Expand-Archive -Path $z.FullName -DestinationPath signed-binaries\unpacked -Force
+          }
+          foreach ($name in @("PrintOps.exe", "PrintOps-MCP.exe")) {
+            $signedFile = Get-ChildItem -Path signed-binaries -Filter $name -Recurse | Select-Object -First 1
+            if (-not $signedFile) {
+              throw "SignPath output missing signed binary: $name"
+            }
+            Copy-Item $signedFile.FullName -Destination "dist\PrintOps\$name" -Force
+            $sig = Get-AuthenticodeSignature "dist\PrintOps\$name"
+            Write-Host "$name signature status: $($sig.Status) · Subject: $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne "Valid") {
+              throw "Authenticode signature invalid for $name ($($sig.Status))"
+            }
+          }
+
+      - name: Step 3 · Package portable ZIP + Inno Setup installer and run 4 isolated smoke tests
+        shell: pwsh
+        run: python scripts/build_windows.py --mode package --smoke
+
+      - name: Step 4a · Stage unsigned Inno Setup installer for SignPath
+        if: steps.sign-state.outputs.signed == 'true'
+        id: upload-unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-unsigned-installer
+          path: dist/PrintOps-v${{ needs.release-gate-and-package.outputs.version }}-win64-setup.exe
+          archive: false
+          retention-days: 1
+
+      - name: Step 4b · Sign Inno Setup installer via SignPath Foundation
+        if: steps.sign-state.outputs.signed == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'printops' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_CONFIG || 'printops-installer-exe' }}
+          github-artifact-id: ${{ steps.upload-unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Step 4c · Apply and verify signed Inno Setup installer
+        if: steps.sign-state.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $setupName = "PrintOps-v${{ needs.release-gate-and-package.outputs.version }}-win64-setup.exe"
+          $signedSetup = Get-ChildItem -Path signed-installer -Filter *.exe -Recurse | Select-Object -First 1
+          if (-not $signedSetup) {
+            throw "SignPath output missing signed installer EXE"
+          }
+          Copy-Item $signedSetup.FullName -Destination "dist\$setupName" -Force
+          $sig = Get-AuthenticodeSignature "dist\$setupName"
+          Write-Host "$setupName signature status: $($sig.Status) · Subject: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid") {
+            throw "Authenticode signature invalid for $setupName ($($sig.Status))"
+          }
 
       - name: Collect Windows distribution files
         shell: pwsh
@@ -156,13 +259,32 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.release-gate-and-package.outputs.release_tag }}
           VERSION: ${{ needs.release-gate-and-package.outputs.version }}
+          WIN_SIGNED: ${{ needs.build-windows-exe.outputs.signed }}
         shell: bash
         run: |
           PRERELEASE_FLAG=""
           if [[ "${RELEASE_TAG}" == *-* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
+          if [[ "${WIN_SIGNED}" == "true" ]]; then
+            SIGNING_NOTE="- **Code signing**: Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (all Windows executables and setup installer are Authenticode-signed)."
+          else
+            SIGNING_NOTE="- **SmartScreen notice**: Unsigned open-source binaries may trigger Windows Defender SmartScreen on first launch. Verify \`SHA256SUMS.txt\`, then choose **More info -> Run anyway**."
+          fi
+          cat <<EOF > release-notes.md
+          Automated build verified by \`scripts/dev_check.py\`, \`--release-gate --tier reference\`, and isolated Windows executable smoke tests.
+
+          ### Windows Downloads (No Python Required)
+          - **Installer (Recommended)**: \`PrintOps-v${VERSION}-win64-setup.exe\` (installs shortcuts; order data persists in \`%LOCALAPPDATA%\PrintOps\data\` across upgrades/uninstalls)
+          - **Portable ZIP**: \`PrintOps-v${VERSION}-win64-portable.zip\` (unzip and double-click \`PrintOps.exe\`; includes \`PrintOps-MCP.exe\` and stores data in sibling \`data/\` folder)
+          ${SIGNING_NOTE}
+
+          ### Product Boundary Notice
+          - Cost estimations are illustrative reference ranges only and do not constitute formal supplier quotes.
+          - Orders and handoff documents require explicit manual confirmation; no live supplier network submission occurs.
+          - Verify archive integrity with \`sha256sum -c SHA256SUMS.txt\`.
+          EOF
           gh release create "${RELEASE_TAG}" release-assets/* \
             --draft ${PRERELEASE_FLAG} \
             --title "PrintOps ${RELEASE_TAG}" \
-            --notes $'Automated build verified by `scripts/dev_check.py`, `--release-gate --tier reference`, and isolated Windows executable smoke tests.\n\n### Windows Downloads (No Python Required)\n- **Installer (Recommended)**: `PrintOps-v'"${VERSION}"$'-win64-setup.exe` (installs shortcuts; order data persists in `%LOCALAPPDATA%\\PrintOps\\data` across upgrades/uninstalls)\n- **Portable ZIP**: `PrintOps-v'"${VERSION}"$'-win64-portable.zip` (unzip and double-click `PrintOps.exe`; includes `PrintOps-MCP.exe` and stores data in sibling `data\\`)\n- **SmartScreen notice**: Unsigned open-source binaries may trigger Windows Defender SmartScreen on first launch. Verify `SHA256SUMS.txt`, then choose **More info -> Run anyway**.\n\n### Product Boundary Notice\n- Cost estimations are illustrative reference ranges only and do not constitute formal supplier quotes.\n- Orders and handoff documents require explicit manual confirmation; no live supplier network submission occurs.\n- Verify archive integrity with `sha256sum -c SHA256SUMS.txt`.'
+            --notes-file release-notes.md

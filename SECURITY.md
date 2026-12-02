@@ -34,17 +34,22 @@ that are never sent automatically.
 认证绕过、令牌泄露、跨源滥用、路径穿越、经由模型配置的 SSRF、SQLite 数据破坏、MCP stdio 注入、
 以及任何能让“本地草稿”在未经确认时外发的行为。
 
+## 代码签名政策 / Code Signing Policy
+
+PrintOps 官方 Windows 二进制文件的代码签名治理、CI 构建溯源与零遥测隐私声明见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。  
+Free code signing is planned/provided via [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)).
+
 ## 不在范围内 / Out of scope
 
 - 示例价格与市场价不符（产品语义即 illustrative，见 README 能力矩阵）；
-- 用户自行 `git add -f` 提交本地数据的风险（由 `tools/repo_guard.py` 与文档阻断）；
+- 用户自行 `git add -f` 提交本地数据的风险（由 `scripts/repo_guard.py` 与文档阻断）；
 - 用户机器本身已被恶意软件控制的情形；
 - 浏览器本地 PDF 预检覆盖不到的生产级印前缺陷（文档已声明非放行结论）。
 
 ## 相关工具
 
 ```bash
-python3 tools/secret_scan.py   # 凭据泄漏扫描
-python3 tools/repo_guard.py    # Git 运行态边界检查
-python3 tools/dev_check.py     # 本机一键门禁
+python3 scripts/secret_scan.py   # 凭据泄漏扫描
+python3 scripts/repo_guard.py    # Git 运行态边界检查
+python3 scripts/dev_check.py     # 本机一键门禁
 ```

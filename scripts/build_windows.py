@@ -572,9 +572,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="构建并验证 PrintOps Windows EXE 发布包")
     parser.add_argument(
         "--mode",
-        choices=("portable", "installer", "all"),
+        choices=("binaries", "package", "portable", "installer", "all", "smoke-only"),
         default="all",
-        help="构建目标：portable（便携 ZIP）、installer（Inno Setup）、all（全部）",
+        help="构建目标：binaries（仅 PyInstaller）、package（基于已有 dist/PrintOps 封装 ZIP+Setup）、"
+             "portable（便携 ZIP）、installer（Inno Setup）、all（全部）、smoke-only（仅跑隔离冒烟）",
     )
     parser.add_argument("--python", default=sys.executable, help="装有 PyInstaller 的 Python 路径")
     parser.add_argument("--smoke", action="store_true", help="构建完成后在无源码隔离目录运行真实 exe 冒烟验证")
@@ -597,19 +598,38 @@ def main(argv: list[str] | None = None) -> int:
 
     version = read_version()
     print(f"PrintOps Windows Packaging · version={version} · mode={args.mode}", flush=True)
-    bundle_dir = build_pyinstaller_bundle(args.python, version)
 
-    portable_zip: Path | None = None
-    if args.mode in ("portable", "all"):
-        portable_zip = package_portable_zip(bundle_dir, version)
+    bundle_dir = DIST_DIR / "PrintOps"
+    portable_zip = DIST_DIR / f"PrintOps-v{version}-win64-portable.zip"
 
-    if args.mode in ("installer", "all"):
+    if args.mode == "smoke-only":
+        if not portable_zip.is_file():
+            raise RuntimeError(f"未找到便携包以执行冒烟：{portable_zip}")
+        run_smoke_tests(portable_zip, version)
+        return 0
+
+    if args.mode in ("binaries", "portable", "installer", "all"):
+        bundle_dir = build_pyinstaller_bundle(args.python, version)
+    else:
+        for required in ("PrintOps.exe", "PrintOps-MCP.exe", "_internal"):
+            if not (bundle_dir / required).exists():
+                raise RuntimeError(f"--mode package 需要先构建 dist/PrintOps，缺少：{bundle_dir / required}")
+
+    if args.mode == "binaries":
+        print(f"[OK] PyInstaller 二进制目录已就绪：{bundle_dir}", flush=True)
+        return 0
+
+    built_zip: Path | None = None
+    if args.mode in ("package", "portable", "all"):
+        built_zip = package_portable_zip(bundle_dir, version)
+
+    if args.mode in ("package", "installer", "all"):
         build_inno_installer(bundle_dir, version, allow_missing=args.skip_installer_if_missing)
 
     if args.smoke:
-        if portable_zip is None:
-            portable_zip = package_portable_zip(bundle_dir, version)
-        run_smoke_tests(portable_zip, version)
+        if built_zip is None:
+            built_zip = package_portable_zip(bundle_dir, version)
+        run_smoke_tests(built_zip, version)
 
     return 0
 

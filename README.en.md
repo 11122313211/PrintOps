@@ -40,6 +40,7 @@ Download the pre-built Windows binaries from [GitHub Releases](https://github.co
 - **Installer (`PrintOps-v*-win64-setup.exe`)**: Inno Setup wizard with desktop/Start Menu shortcuts; order database and settings persist in `%LOCALAPPDATA%\PrintOps\data\` across upgrades and uninstalls.
 - **Portable ZIP (`PrintOps-v*-win64-portable.zip`)**: unzip and double-click `PrintOps.exe` (includes `PrintOps-MCP.exe`); data stays alongside the executable in `data\`.
 - `PrintOps.exe` runs with a native Windows system tray icon (zero third-party runtime dependencies), single-instance protection, automatic browser launch, and graceful shutdown. To build locally on Windows: `pip install -r packaging/requirements-build.txt && python scripts/build_windows.py --mode all --smoke`.
+- **Code Signing Policy**: Free code signing via [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) (enrollment in progress; see [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing scope, CI provenance, team roles, and zero-telemetry privacy policy).
 
 ### Option 2: Run from Source (Developers / macOS / Linux)
 

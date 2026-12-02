@@ -40,6 +40,7 @@ PrintOps 面向市场、设计、采购等非印刷专业用户。先描述用�
 - **标准安装版**（`PrintOps-v*-win64-setup.exe`）：向导式安装与桌面快捷方式，订单库与配置保存在 `%LOCALAPPDATA%\PrintOps\data\`（升级/卸载不丢历史订单）。
 - **绿色便携版**（`PrintOps-v*-win64-portable.zip`）：解压后双击 `PrintOps.exe` 即可运行（含 `PrintOps-MCP.exe`），数据随程序保存在同级 `data\` 目录。
 - 双击启动后程序以系统托盘常驻、自动拉起默认浏览器（再次双击直接唤醒已有页面，右键托盘可打开数据目录、查看日志或安全退出）。本机自行打包命令：`pip install -r packaging/requirements-build.txt && python scripts/build_windows.py --mode all --smoke`。
+- **代码签名与隐私**：官方 Windows 产物签名政策与零遥测声明见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)（计划通过 [SignPath.io](https://signpath.io/) / [SignPath Foundation](https://signpath.org/) 提供免费开源 Authenticode 代码签名；正式签名启用前首次双击如遇 Windows SmartScreen 提示，核对 `SHA256SUMS.txt` 后点击「更多信息 → 仍要运行」）。
 
 ### 方式二：从源码直接运行（开发者 / macOS / Linux）
 

@@ -34,8 +34,19 @@ git push origin main --tags
 
 已配置 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（推送 `v*` 标签或手动 `workflow_dispatch` 触发）：
 1. **门禁与源码打包（`ubuntu-latest`）**：校验 `VERSION` 与标签匹配、执行 `scripts/dev_check.py` 与 `tests/evaluate_agent.py --release-gate --tier reference`，产出 `sdist`/`wheel`/源码 zip；
-2. **Windows 可执行文件构建与冒烟（`windows-latest`）**：在门禁全绿后通过 `scripts/build_windows.py --mode all --smoke` 产出绿色便携包 `PrintOps-vX.Y.Z-win64-portable.zip`（含 `PrintOps.exe` + `PrintOps-MCP.exe`）与 Inno Setup 安装包 `PrintOps-vX.Y.Z-win64-setup.exe`，并在无源码隔离临时目录自动验证便携自检、HTTP 建单落盘、安装态目录回落及 MCP JSON-RPC 握手；
-3. **统一校验与草稿发布**：汇总全部 Linux/Windows 资产生成统一 `SHA256SUMS.txt`；打标签推送后默认生成带 Windows 下载指引、SmartScreen 提示与合规边界声明的 GitHub Release 草稿，供人工核验后正式公开。
+2. **Windows 可执行文件构建、签名与冒烟（`windows-latest`）**：在门禁全绿后先经 `scripts/build_windows.py --mode binaries` 生成 `PrintOps.exe` 与 `PrintOps-MCP.exe`；若已启用 SignPath Foundation 代码签名则先对内层两个 `.exe` 签名并验证，随后经 `--mode package --smoke` 封装 `PrintOps-vX.Y.Z-win64-portable.zip` 与 Inno Setup 安装包 `PrintOps-vX.Y.Z-win64-setup.exe` 并跑完 4 项无源码隔离冒烟，最后再对 `Setup.exe` 进行 Authenticode 签名与验证；
+3. **统一校验与草稿发布**：汇总全部 Linux/Windows 资产生成统一 `SHA256SUMS.txt`；打标签推送后默认生成带 Windows 下载指引、签名/SmartScreen 说明与合规边界声明的 GitHub Release 草稿，供人工核验后正式公开。
+
+### 启用 SignPath Foundation 免费开源签名（获批后零代码生效）
+
+政策声明与治理角色详见仓库根目录 [CODE_SIGNING_POLICY.md](../CODE_SIGNING_POLICY.md)。向 [SignPath Foundation](https://signpath.org/) 提交审核并通过后，只需完成两项配置即可在下次打 tag 发布时自动全链路签名：
+
+1. 在 SignPath 控制台建立项目 `printops`、发布策略 `release-signing` 与两项 Artifact Configuration：
+   - `printops-binaries-zip`：ZIP 类型，签内部 `PrintOps.exe` 与 `PrintOps-MCP.exe`；
+   - `printops-installer-exe`：PE/EXE 类型，签外层 `PrintOps-v*-win64-setup.exe`。
+2. 在 GitHub 仓库 `Settings -> Secrets and variables -> Actions` 配置：
+   - **Secret**：`SIGNPATH_API_TOKEN`
+   - **Variables**：`SIGNPATH_ENABLED=true`、`SIGNPATH_ORGANIZATION_ID=<你的 Organization ID>`（可选覆写 `SIGNPATH_PROJECT_SLUG` / `SIGNPATH_SIGNING_POLICY_SLUG` / `SIGNPATH_BINARIES_ARTIFACT_CONFIG` / `SIGNPATH_INSTALLER_ARTIFACT_CONFIG`）。
 
 本地 Windows 构建命令（仅需在独立虚拟环境安装构建期依赖 `packaging/requirements-build.txt`，运行时仍零第三方依赖）：
 
