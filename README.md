@@ -26,7 +26,7 @@ PrintOps 面向市场、设计、采购等非印刷专业用户。先描述用�
 
 ## 当前能力与边界
 
-- `VERSION` 为 **1.6.0 参考版**（2026-11-27 发布：`printops/` 分层模块化与原生 ESM 前端 + Agent Harness 工作台 + 交互式印前规格蓝图与工单小卡联动 + 浏览器原生 `FlateDecode` PDF 对象流深度预检与跨字段硬校验 + 量价拐点模拟器与工艺 What-If 只读试算 + Host/重定向/健壮性安全加固），实现与验证范围见 [CHANGELOG](CHANGELOG.md) 与 [下一阶段开发验收](docs/NEXT_STAGE_ACCEPTANCE.md)。代码更新不等于稳定发布。
+- `VERSION` 为 **1.6.0 参考版**（2026-11-27 发布：`printops/` 分层模块化与原生 ESM 前端 + Agent Harness 工作台 + 交互式印前规格蓝图与工单小卡联动 + 浏览器原生 `FlateDecode` PDF 对象流深度预检与跨字段硬校验 + 量价拐点模拟器与工艺 What-If 只读试算 + Host/重定向/健壮性安全加固），实现与验证范围见 [CHANGELOG](CHANGELOG.md) 与 [发布门槛与验收清单](docs/RELEASE_CHECKLIST.md)。代码更新不等于稳定发布。
 - 它是订单前置整理工具。当前没有真实供应商授权、HTTP transport 或 live 工具入口；确认、导出和打印都不代表供应商已接收。
 - 参考估算来自版本化的 **illustrative 人工示例参数**，不是市场价、供应商报价或交期承诺。PDF 检查只提供基础线索，不能证明文件可直接生产。
 - 真实脱敏语料目前为 **0**，严格发布门槛保持阻断。开发评测、演示输入、可用性任务和示例报价不能替代真实订单。
@@ -74,7 +74,7 @@ Windows 可在项目目录双击 `start_windows.bat`。服务启动后打开 [ht
    系统规范为 `500 张`、`210 × 297 mm`（A4）、`157 g/m² 铜版纸`，生成三档方案。不知道材料时先要求解释或推荐，再核对所选参数；不要把示例答案当作所有用途的默认规格。
 3. 查看差异与计价依据，在本例选择“经济方案”；核对仍为 500 张、上述成品尺寸及材料、双面四色、无特殊工艺、无需装订。选择其他方案可能改变材料或后道，需要重新核对。
 4. 生成交接草稿，检查字段和供应商待核实事项。本例尚无文件，明确记录“文件待交付，价格与交期待供应商复核”，再作本地人工确认。
-5. 导出并打开文件，核对内容、确认状态和版本。变更数量、尺寸、材料或方案后，重新生成与确认。右侧“查看交接资料”提供当前权威版本的交接预览、JSON/CSV/Markdown、工单小卡PNG和A4打印；历史中的完整备份另用于恢复/审计，详见 [开发验收](docs/NEXT_STAGE_ACCEPTANCE.md)。
+5. 导出并打开文件，核对内容、确认状态和版本。变更数量、尺寸、材料或方案后，重新生成与确认。右侧“查看交接资料”提供当前权威版本的交接预览、JSON/CSV/Markdown、工单小卡PNG和A4打印；历史中的完整备份另用于恢复/审计，详见 [存储契约](docs/STORAGE_CONTRACT.md)。
 
 ### 交接单内容样例
 
@@ -148,7 +148,7 @@ npm run test:browser:all
 
 发布层级两档（2026-11-21 起）：稳定版门槛之外新增**参考版**（`--release-gate --tier reference`）——合成门禁全绿 + 活动 rate card 携带"公开挂牌参考价"来源 + 固定边界声明输出；真实语料不阻断但如实标注，语料格式无效仍阻断。参考版不是稳定发布：对外表述必须带"参考版"层级名，不得省略。判定细则见 [发布门槛与验收清单](docs/RELEASE_CHECKLIST.md) 的"发布层级"节。
 
-2026-11-27（1.6.0 参考版）本轮 Python 单测 **669 项通过**（4 项按环境条件跳过），`dev_check.py` 八步全绿（compileall / unit tests / evaluation / knowledge review / dsh mcp smoke / arch guard / secret scan / repo guard）；Chromium 浏览器六套件共 **93 项通过**（journey **39**、UI 位置 **16**、UI 焦点 **17**、基础冒烟 **13**、Harness 工作台 **5**、印刷智能 E2E **3**）。123 条合成用例字段准确率 100%，不代表真人交接成功率。参考版门禁 `--release-gate --tier reference` 通过；严格稳定版发布检查因真实语料 0 例而按预期失败（组织性阻断）。完整证据见 [CHANGELOG](CHANGELOG.md)、[浏览器记录](docs/BROWSER_JOURNEY.md) 与 [开发验收](docs/NEXT_STAGE_ACCEPTANCE.md)；真实手机、真人走查与真实 dsh/模型仍待独立验证。
+2026-11-27（1.6.0 参考版）本轮 Python 单测 **669 项通过**（4 项按环境条件跳过），`dev_check.py` 八步全绿（compileall / unit tests / evaluation / knowledge review / dsh mcp smoke / arch guard / secret scan / repo guard）；Chromium 浏览器六套件共 **93 项通过**（journey **39**、UI 位置 **16**、UI 焦点 **17**、基础冒烟 **13**、Harness 工作台 **5**、印刷智能 E2E **3**）。123 条合成用例字段准确率 100%，不代表真人交接成功率。参考版门禁 `--release-gate --tier reference` 通过；严格稳定版发布检查因真实语料 0 例而按预期失败（组织性阻断）。完整证据见 [CHANGELOG](CHANGELOG.md)、[浏览器记录](docs/BROWSER_JOURNEY.md) 与 [发布清单](docs/RELEASE_CHECKLIST.md)；真实手机、真人走查与真实 dsh/模型仍待独立验证。
 
 ## 进阶：模型、MCP 与运行边界
 
@@ -186,15 +186,14 @@ python3 scripts/printops_local_host.py \
 
 | 文档 | 内容 |
 | --- | --- |
-| [下一阶段产品与设计计划](docs/NEXT_STAGE_PRODUCT_DESIGN_PLAN.md) / [开发验收](docs/NEXT_STAGE_ACCEPTANCE.md) / [组件状态](docs/UI_STATES.md) | 目标、已实现证据、未完成真人门槛及下一轮任务。 |
+| [组件状态](docs/UI_STATES.md) / [浏览器流程验收](docs/BROWSER_JOURNEY.md) / [浏览器冒烟](docs/BROWSER_SMOKE.md) | 界面状态契约、自动化浏览器验证与边界。 |
 | [真人走查包](docs/USER_WALKTHROUGH.md) / [度量口径](docs/plan/appendix-metrics.md) | 固定任务卡、8 人分配、独立复核、空白记录与事件设计。 |
 | [持续目标](docs/ROADMAP.md) / [发布清单](docs/RELEASE_CHECKLIST.md) | 当前优先级、已实现与未闭合门槛。 |
-| [实施验收矩阵](docs/IMPLEMENTATION_ACCEPTANCE.md) / [浏览器验收](docs/BROWSER_SMOKE.md) | 实际证据和未验证范围。 |
 | [架构](docs/ARCHITECTURE.md) / [订单契约](docs/ORDER_CONTRACT.md) | 模块、字段证据、尺寸语义和权威状态。 |
 | [存储](docs/STORAGE_CONTRACT.md) / [计价](docs/PRICING.md) / [供应商连接器](docs/SUPPLIER_CONNECTORS.md) | 可替换契约、示例成本与未来接入条件。 |
 | [存储操作](docs/STORAGE_OPERATIONS.md) / [成本算例](docs/PRICING_WORKED_EXAMPLES.md) / [连接器扩展示例](docs/SUPPLIER_EXTENSION_GUIDE.md) / [请求预算](docs/RUNTIME_BUDGET.md) | 备份恢复、人工复核计算、第三方本地接入和运行时边界。 |
 | [文件管理](docs/FILE_MANAGEMENT.md) / [dsh 集成](docs/plan/dsh-print-agent.md) | 提交边界与可选集成。 |
-| [历史开发计划（归档）](docs/archive/DEVELOPMENT_PLAN.md) / [开源选型](docs/OPEN_SOURCE_OPTIONS.md) | 设计参考；历史排期和任务卡不代表当前状态。 |
+| [开源选型](docs/OPEN_SOURCE_OPTIONS.md) | 零依赖约束下的可选外部生态参考。 |
 
 v1.6.0 延续**参考版**层级发布（2026-11-27）：在 v1.5.0 全 18 类条件计价与 123 例合成评测的基础上，完成 `printops/` 分层包与原生 ESM 前端模块化重构、Agent Harness 工作台升级、安全加固批（TD-26/27/28）及 TD-25 双轨零分歧对齐，并交付三大印刷智能能力（交互式规格蓝图 + 工单小卡缩略图、浏览器原生 `FlateDecode` PDF 流解析与跨字段硬校验、量价拐点模拟器与工艺 What-If 只读试算）。稳定版发布门槛（真实语料 ≥20 例、8 人真人走查）保持组织性阻断、不声明稳定发布——参考版 = 合成门禁全绿 + rate card 公开挂牌参考价标定（7 品类 + 2 变体，sd2000.com 实测记录见 `docs/plan/sd2000-price-probe-2026-11-21.md`，采集面已封版转季度复核）+ 固定边界声明（见 `docs/RELEASE_CHECKLIST.md` “发布层级”节）。参考版报价口径为公开挂牌参考价，非供应商授权报价。真实供应商接入仍待另行授权、官方协议、身份认证、服务器确认和 sandbox 验证；不会因存在连接器接口而自动开启。
 

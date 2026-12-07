@@ -154,8 +154,9 @@ class HttpGateTest(unittest.TestCase):
     # -- static whitelist --------------------------------------------------
 
     def test_whitelisted_static_files_are_served(self):
-        for path in ("/", "/index.html", "/app.js?v=20260905-6", "/markdown.js?v=20260918-1",
-                     "/styles.css", "/js/main.js", "/js/store.js", "/js/render/chat.js",
+        for path in ("/", "/index.html", "/markdown.js?v=20260918-1",
+                     "/workbench.js", "/journey.js", "/workcard.js",
+                     "/js/main.js", "/js/store.js", "/js/render/chat.js",
                      "/css/tokens.css", "/css/workbench.css"):
             status, _ = self.request(path, method="GET")
             self.assertEqual(status, 200, path)

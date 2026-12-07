@@ -2,8 +2,7 @@
 """双轨一致性对比报告（规则轨 vs ScriptedPlanner LLM 轨）— V5-01 TD-08。
 
 对一组句子各跑一次规则轨（``Agent(memory)``）与 LLM 轨
-（``Agent(memory, planner=ScriptedPlanner(...))``），输出
-docs/plan/path-05-eval-quality.md §12 结构的一致性报告：
+（``Agent(memory, planner=ScriptedPlanner(...))``），输出结构化一致性报告：
 
     1. 元信息（模型名、提示词版本、语料版本、生成时间、git HEAD）
     2. 总体差异率（字段级不一致数 / 总比较字段数，分用例矩阵）
@@ -15,15 +14,15 @@ docs/plan/path-05-eval-quality.md §12 结构的一致性报告：
 （--json），提示词/模型变更后再跑并 --baseline 对比，报告列出行为变化的用例。
 
 标准库实现、零第三方依赖、不联网。LLM 轨使用 tests/test_planner_loop.py 的
-ScriptedPlanner 离线替身；真实模型回放 fixture 有意不实现（S5-07 收窄，
-见 docs/plan/v15-thin-backlog-plan.md V5-01 节）。
+ScriptedPlanner 离线替身；真实模型回放 fixture 有意不实现（离线 VCR 见
+scripts/eval_live_llm.py）。
 
 用法：
-    python tools/compare_modes.py                     # 内置默认集，报告到 stdout
-    python tools/compare_modes.py --case-file c.json  # 自定义用例集
-    python tools/compare_modes.py --out reports/      # Markdown 报告写文件
-    python tools/compare_modes.py --json r.json       # 机器可读报告（供 --baseline）
-    python tools/compare_modes.py --baseline r.json   # 与上次运行对比行为变化
+    python scripts/compare_modes.py                     # 内置默认集，报告到 stdout
+    python scripts/compare_modes.py --case-file c.json  # 自定义用例集
+    python scripts/compare_modes.py --out reports/      # Markdown 报告写文件
+    python scripts/compare_modes.py --json r.json       # 机器可读报告（供 --baseline）
+    python scripts/compare_modes.py --baseline r.json   # 与上次运行对比行为变化
 """
 from __future__ import annotations
 

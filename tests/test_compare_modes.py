@@ -1,4 +1,4 @@
-"""tests for tools/compare_modes.py（V5-01 TD-08 双轨对比报告 CLI）。
+"""tests for scripts/compare_modes.py（V5-01 TD-08 双轨对比报告 CLI）。
 
 加载习惯沿用 tests/test_pricing_engine.py 的 MarketReferenceCardTest：
 importlib 按文件路径加载 tools 模块；CLI 冒烟走子进程（同 test_knowledge_review）。

@@ -74,9 +74,9 @@
 ## 五、标定与复核流程
 
 1. 新数据点先补 probe 文档（含配置明细行原文），再按本文模板建/更新品类表；
-2. 拟合用 `tools/calibrate_pricing.py`（CalibrationTest importlib 加载），
+2. 拟合用 `scripts/calibrate_pricing.py`（CalibrationTest importlib 加载），
    按"形态判定"选驱动，逐 lineItems 手算核对（对齐 pricing-worked-examples 惯例）；
-3. rate card version bump 后 `tools/knowledge_review.py` 复核日同步；
+3. rate card version bump 后 `scripts/knowledge_review.py` 复核日同步；
 4. **季度复核**：ride 现有 90 天 knowledge_review 周期——到期重访锚定平台
    同配置抽 2 档复价，偏差 >15% 触发该品类重标定并在 sources 注记；
 5. 用户口头提供的价格（供应商报价）单独 sourceType 录入，不与公开挂牌价混表。

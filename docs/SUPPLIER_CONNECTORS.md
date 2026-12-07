@@ -52,7 +52,7 @@ REGISTRY.register(reviewed_connector)
 
 ## 标准订单和维度
 
-`SupplierAdapter.map_order` 通过 `unit_normalizer` 和 `measurement_model` 转换尺寸。支持通用映射、品类覆盖和点路径，例如 `productSpecs.boxSize`、`dimensions.packageInnerSize`、`measurements.finishedSize`。
+`SupplierAdapter.map_order` 通过 `printops.domain.units`（`unit_normalizer`）和 `printops.domain.measurement` 转换尺寸。支持通用映射、品类覆盖和点路径，例如 `productSpecs.boxSize`、`dimensions.packageInnerSize`、`measurements.finishedSize`。
 
 `size`、`dimensions`、`productSpecs` 中的物理尺寸和结构化 `measurements` 都统一为 mm。包内、包外、成品、展开、刀模分别保留，不从包装长宽高推断展开面积。`60×40×20cm` 导出为 `600×400×200 mm`；原文证据留在订单证据层，不传作供应商物理量。运输层拒绝未标明单位或不可解析的尺寸；不能偷偷假定 mm。
 

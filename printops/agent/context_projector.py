@@ -518,7 +518,7 @@ class ContextProjectorMixin:
                     "level": "info", "code": "knowledge_review_due",
                     "message": (f"知识库与费率表已 {knowledge_review.get('daysSinceReview')} 天未复核（{state_label}），"
                                 "工艺建议与费用估算可能基于过期参数。"),
-                    "suggestion": "请安排运行 python tools/knowledge_review.py，复核 rate card 与产品知识后更新清单。",
+                    "suggestion": "请安排运行 python scripts/knowledge_review.py，复核 rate card 与产品知识后更新清单。",
                 })
         except Exception:
             pass

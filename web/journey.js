@@ -273,7 +273,7 @@
   function saved(text, tone = "saved") { $("#save-status").textContent = text; $("#save-status").dataset.state = tone; }
   // TD-19: single source for user-facing failure copy. Bucket keys carry the
   // status titles failure() has always shown; named keys carry the server
-  // codes the UI maps explicitly (app.js toasts consult the same table via
+  // codes the UI maps explicitly (web/js/api.js and web/js/events.js consult the same table via
   // PrintOpsJourney.ERROR_TEXTS). Unknown codes fall back to the buckets.
   const FAILURE_HINT = "输入已保留，先读取最新状态再继续。";
   const ERROR_TEXTS = {

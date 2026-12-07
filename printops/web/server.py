@@ -179,16 +179,14 @@ LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1"}
 # docs, .git or runtime data. Non-API paths outside this set return 404.
 STATIC_FILES = {
     "": "index.html", "/": "index.html", "/index.html": "index.html",
-    "/app.js": "app.js", "/markdown.js": "markdown.js", "/workbench.js": "workbench.js", "/journey.js": "journey.js", "/workcard.js": "workcard.js", "/styles.css": "styles.css",
+    "/markdown.js": "markdown.js", "/workbench.js": "workbench.js", "/journey.js": "journey.js", "/workcard.js": "workcard.js",
 }
 STATIC_CONTENT_TYPES = {
     "index.html": "text/html; charset=utf-8",
-    "app.js": "text/javascript; charset=utf-8",
     "workbench.js": "text/javascript; charset=utf-8",
     "journey.js": "text/javascript; charset=utf-8",
     "markdown.js": "text/javascript; charset=utf-8",
     "workcard.js": "text/javascript; charset=utf-8",
-    "styles.css": "text/css; charset=utf-8",
 }
 # Controlled subdirectory allowlist for modular frontend assets under web/js/ and web/css/.
 STATIC_DIR_PREFIXES = ("/js/", "/css/")

@@ -2,7 +2,7 @@
 
 ## Unreleased - 2026-11-30（维护治理基线、架构防漂移守卫与只读脱敏标注）
 
-1. **维护治理与文档防漂移基线**：新增仓库权威规范 `AGENTS.md`、架构分析报告 `docs/HARNESS_CONTEXT_SPECIALIZATION_ANALYSIS.md` 与行业对齐审计 `docs/PROJECT_ALIGNMENT_AUDIT.md`；清零 11 份核心活文档与 CI 中旧 `tools/` 路径残留及 Markdown 死链。
+1. **维护治理与文档防漂移基线**：新增仓库权威规范 `AGENTS.md`（原两份阶段性诊断/对齐报告已随后续演进落地并清理）；清零 11 份核心活文档与 CI 中旧 `tools/` 路径残留及 Markdown 死链。
 2. **架构守卫与打包元数据升级**：`scripts/arch_guard.py` 新增 `check_doc_script_references()` 活文档引用校验与 `pyproject.toml` 版本号一致性校验；`pyproject.toml` 补齐标准 `[build-system]`（`setuptools>=64`）且保持 `dependencies = []` 零运行时依赖。
 3. **本地会话 → 真实评测语料只读导出**：`scripts/annotate_case.py` 新增 `--from-sqlite` + `--session-id` 只读（`?mode=ro`）提取与 `detect_pii_clues()` 脱敏提醒；新增 `--list-sessions` 列出本地 SQLite 会话概要；补齐 `tests/test_arch_guard.py` 与 `tests/test_annotate_case.py` 回归单测。
 4. **设置弹窗本地 401 令牌自动续期**：抽取 `web/js/api.js` 同源 `fetchLocalAccessToken()`，当本地服务重启导致设置弹窗内「测试连接 / 保存 / 清空」遭遇本地 `401 UNAUTHORIZED` 时自动刷新同源令牌并静默重试一次（失败时明确提示本地服务可能已重启、并非远端模型故障），避免弹窗 top-layer 遮挡底层恢复卡片导致误判；新增 `tests/browser_smoke.spec.mjs` 回归用例。
@@ -11,6 +11,7 @@
 7. **FinOps 观测、VCR 评测与 stdlib SSE 流式对话**：新增 `scripts/eval_live_llm.py` 与 12 例离线 VCR 契约套件（`tests/fixtures/live_llm_vcr_cases.json`）；后端与存储层新增 `llm_call_log` 有界环、usage token 统计、截断/回退观测、`/api/tools/stats` `llmSummary` 聚合与前端 Run Capsule 耗时/Token/字节展示（`tests/test_finops_and_vcr.py`）；新增纯标准库 `POST /api/chat/stream` SSE 端点（先做 CAS/归档前校验再开启 `text/event-stream`，规则模式保持兼容 `/api/chat`，LLM 模式流式透传阶段事件与正文 delta 且屏蔽裸 JSON 括号，支持上游非流式 JSON 回退；`tests/test_chat_stream.py`）。
 8. **LLM 层反向解耦与自动化发布流水线**：通过 `register_plan_contract` + 可选契约注入移除 `printops/llm/plan_validator.py` 对 `printops.domain` 的导入，在 `scripts/arch_guard.py` `FORBIDDEN_EDGES` 中锁死 `printops.llm` 禁止依赖 `domain/pricing/supplier/tools`；新增 `.github/workflows/release.yml` 标签触发流水线（串联 `scripts/dev_check.py`、`--release-gate --tier reference`、`python -m build` / `git archive` / `SHA256SUMS.txt` 与 Release 草稿创建）。
 9. **Windows 桌面版 `.exe` 打包体系与 GitHub Releases 自动化分发**：在 `printops/runtime/paths.py` 落地“只读 `BUNDLE_ROOT` + 自适应可写 `DATA_DIR`（开发/便携/安装/环境变量四态）”双根分离模型并兼容无控制台流与滚动文件日志；新增纯标准库 `ctypes` Win32 桌面壳 `printops/desktop/`（系统托盘菜单、按数据目录隔离的单实例互斥锁、端口冲突自动顺延、自动拉起默认浏览器与关机优雅停机，0 第三方运行时依赖）；新增 `packaging/`（PyInstaller 共享目录多入口 `printops.spec` 同时产出 `PrintOps.exe` + `PrintOps-MCP.exe`、Inno Setup 6 安装脚本 `printops.iss`、多尺寸应用图标）与 `scripts/build_windows.py`（支持分阶段 `binaries/package/smoke-only` 与 4 项无源码隔离端到端冒烟）；扩展 `.github/workflows/release.yml` 与 `ci.yml` 实现门禁后自动构建、SignPath Foundation 双阶段 Authenticode 自动签名钩子、冒烟并同步上传便携 ZIP 与安装版至 GitHub Releases，并新增双语 `CODE_SIGNING_POLICY.md`（新增 `tests/test_runtime_paths_and_desktop.py`）。
+10. **项目目录收口与文档瘦身**：移除遗留旧前端入口 `web/app.js` / `web/styles.css`（同步精简 `printops/web/server.py` 静态白名单与 `tests/test_http_handler.py`）、3 个无引用根目录垫片（`domain_vocab.py` / `measurement_model.py` / `perception_candidates.py`）及已完结的阶段过程/归档/诊断文档；修正 `printops/agent/context_projector.py`、`data/README.md` 与活文档中残留的旧 `tools/` 路径及失效链接。
 
 ## v1.6.0 - 2026-11-27（参考版：分层重构、Harness 工作台与三大印刷智能升级）
 
@@ -28,7 +29,7 @@
 
 ## v1.5.0 - 2026-11-22（参考版：双轨差分断言与长尾评测收口）
 
-v1.5 薄背包按 [v1.5 薄背包执行计划](docs/plan/v15-thin-backlog-plan.md) 执行，两卡当日落地；发布口径复用**参考版**层级（活动 rate card market-listed 来源不变，`--release-gate --tier reference` 退出码 0，稳定档保持组织性阻断）。
+v1.5 薄背包按《v1.5 薄背包执行计划》（已完结并清理）执行，两卡当日落地；发布口径复用**参考版**层级（活动 rate card market-listed 来源不变，`--release-gate --tier reference` 退出码 0，稳定档保持组织性阻断）。
 
 1. **TD-08 双轨行为差分断言（V5-01）**：`tests/test_dual_track_equivalence.py` 10 组——同一句话规则轨与 LLM 轨（ScriptedPlanner 剧本）各跑一次 `chat()`，**等价面**（订单字段值/missingFields/workflowStage）必须一致，**白名单差异面**（fieldMeta 翻牌 model/0.68、消息文案不同源、toolReceipts 形态、planner 意图抢跑、size 派生字段不跟随翻转的不对称）逐项钉住；变异自证两轮红→恢复→绿。提示词契约绊线：`llm_adapter.py` 增 `PLANNER_PROMPT_VERSION = "1"` 变更锚（唯一产品代码改动，提示词字节零变化）+ `PlannerPromptContractTest` 5 例——JSON 输出形态/patch 白名单/工具规则/置信语义任一从 system prompt 丢失即红，"换提示词的影响"从静默漂移变为可见测试红。`tools/compare_modes.py` 差异报告 CLI（`--json`/`--baseline` 支持跨提示词版本对比；KNOWN_DIVERGENCES 台账只许缩不许涨；`--replay` 按计划有意收窄不实现）。
 2. **TD-10 长尾品类评测用例（V5-02）**：`_longtail_cases()` 12 例（tag=长尾）——纸杯容量档/内淋膜、喷画灯布平米/写真布视距、PVC卡 0.38mm 冲切/磁条、联单三联打号/四联、手提袋牛皮纸扁绳/白卡纸承重、异形标签枚计/万枚改张多轮；合成语料 111→**123 例全绿**（390/390 键，字段准确率 100%，完整率分母未动）；expected 只钉原话明确提到的字段，取值按品类 hint 口径 + 引擎探针实测；6 条话术口径勘误随 TD-09 评估（含"PVC异形冲切卡"品类边界缺口、手提袋"白卡"hint/提取器不一致），产品代码零改动。
@@ -102,7 +103,7 @@ v1.5 薄背包按 [v1.5 薄背包执行计划](docs/plan/v15-thin-backlog-plan.m
 
 ## Unreleased - 2026-10-25（视图空态、面板静态化与 P0-2 焦点修复）
 
-- **比较/交接面板不再运行时搬家（HTML 源位置=运行时位置）**：`#estimate-panel`、`#recommendations`、`.order-actions`、`#order-export` 直接声明在 `index.html` 的 `#phase-compare` / `#phase-review` 内，删除 `journey.init()` 中的两行 DOM 搬移；运行时 DOM 与此前逐字节一致，父级选择器（方案卡片网格、44px 选择按钮、交接页动作卡）与打印规则全部继续命中。此前打印/DOM 检视看到的结构与运行时不同，且实施者必须核对初始化后真实 DOM 的告警随之作废（见 [UI_POSITION_INTERACTION_PLAN](docs/UI_POSITION_INTERACTION_PLAN.md) 第 6 节更新）。
+- **比较/交接面板不再运行时搬家（HTML 源位置=运行时位置）**：`#estimate-panel`、`#recommendations`、`.order-actions`、`#order-export` 直接声明在 `index.html` 的 `#phase-compare` / `#phase-review` 内，删除 `journey.init()` 中的两行 DOM 搬移；运行时 DOM 与此前逐字节一致，父级选择器（方案卡片网格、44px 选择按钮、交接页动作卡）与打印规则全部继续命中。此前打印/DOM 检视看到的结构与运行时不同，且实施者必须核对初始化后真实 DOM 的告警随之作废（见原 `UI_POSITION_INTERACTION_PLAN` 第 6 节更新，该过程稿已清理）。
 - **比较页空态按状态引导**：无品类时说明"先在对话里说明要印什么"并提供"回对话补充"按钮（复用既有 `view("intake")` + 聚焦模式）；已有品类但无方案时提示可直接"生成本项方案"。右栏两个查看入口不加禁用（A1 验收要求任何状态可导航、不自动生成）。
 - **P0-2 两项失焦修复**：点击遮罩关闭左栏后焦点回到可见的 `#sidebar-toggle`（镜像 Escape 路径）；跨断点/桌面折叠隐藏当前栏位时按属主路由焦点（侧栏→`#sidebar-toggle`、订单栏→`#order-toggle`、中间栏→`#mobile-back`），仅当焦点已掉到 `<body>` 且无原生 dialog 打开时介入，用户主动 blur 不复活。`setSidebarCollapsed` 的收起兜底只在焦点原属侧栏时接管，避免跨断点时抢走其他栏位的焦点回收。后续复跑发现跨断点路径的时序竞态：Chromium 可能把媒体查询样式重算排在 resize/media-change 事件之后，同步恢复在事件回调里因焦点元素尚未失焦、面板尚未隐藏而跳过，布局落地后焦点滞留 `<body>`（约 1/4 概率复现）；`syncPaneViewport` 末尾追加双 rAF 延迟复查，布局落地后按同一组守卫补一次路由（幂等），修复后断点路由用例 10 次重复全通过。
 - **验收**：Chromium journey 35 / browser_smoke 13 / ui_positions 16 / ui_focus 17（新增 2 项：断点隐藏焦点路由、遮罩关闭焦点恢复）全部通过；dev_check 六步全绿（555 项 Python）。WebKit ui_focus 复验 14/17：3 项失败为本机 WebKit 视口/媒体查询既有怪癖（栏位可见性与点击命中断言），在未改动基线上既有用例同样失败且复现一致，不属于本轮焦点逻辑回归；焦点修复在 Chromium 全量验证。
@@ -119,7 +120,7 @@ v1.5 薄背包按 [v1.5 薄背包执行计划](docs/plan/v15-thin-backlog-plan.m
 
 ## Unreleased - 2026-10-24（多产品依据迁移与确认一致性）
 
-对应 [NEXT_STAGE_PRODUCT_DESIGN_PLAN](docs/NEXT_STAGE_PRODUCT_DESIGN_PLAN.md) 工作包 G03（统一复核、编辑和多产品作用范围）的两项登记册技术债，及复查中发现的一个拆分回归。
+对应原《NEXT_STAGE_PRODUCT_DESIGN_PLAN》（已完结并清理）工作包 G03（统一复核、编辑和多产品作用范围）的两项登记册技术债，及复查中发现的一个拆分回归。
 
 - **确认纸张同时解决镜像参数冲突（TD-21）**：确认 `paper` 时按 `paper_spec_key` 找到镜像品类参数（如名片材质 `productSpecs.cardStock`），以同一 source、置信度与证据同步升级其 fieldMeta——低置信替换后确认一次，paper 与镜像两条冲突同时解决，冲突面板不再残留待确认项；用户后来显式改过镜像字段时不传播，否定清空路径行为不变。
 - **多产品拆分时迁移字段依据（TD-02）**：订单从单产品拆分为多产品项时，拆分前积累在顶层的产品作用域依据（纸张、尺寸、数量、页数、工艺、品类参数等）按感知 mention 归属原样迁入 `items.{itemId}.*` 键（证据引用随行搬运，置信度与状态不重算），"首条多产品消息"场景的项级置信度与徽标不再缺数据；迁移只补空、绝不覆盖同轮项级解析写下的更高置信条目；无法归属的条目与订单级键（productTypes/platform/purpose/budget/deadline）留在顶层。
@@ -152,7 +153,7 @@ v1.5 薄背包按 [v1.5 薄背包执行计划](docs/plan/v15-thin-backlog-plan.m
 
 **明确顺延至 1.4+（见 `docs/ROADMAP.md`）**：供应商 sandbox/live 接入（无授权）、计价引擎 schema 3.0（拼版大纸/批次开机费/设备阶梯/纸杯信封三维品类）、app.js 模块化拆分、真实语料/真人走查门槛（保持阻断并在发布检查按预期失败）。
 
-**定稿说明**：本版为代码基线候选版，发布门槛（真实脱敏语料、真人走查、真实 dsh/模型端到端等）仍未闭合，`--release-gate` 在真实语料 0 例时按预期失败（组织性阻断，不视为本轮阻塞项）；发布定位与逐项门槛见 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) 与 [docs/NEXT_STAGE_ACCEPTANCE.md](docs/NEXT_STAGE_ACCEPTANCE.md)。四条主线一句话带过：内核技术债（TD-01/03/04/05）以行为保持方式拆分 `chat()` 并补齐内核守卫；知识复核机制（90 天周期、`tools/knowledge_review.py` 离线门禁、`knowledge_review_due` 提示）与 rate card `2026.11.01` 重标定（blocked 品类 7 → 3）落地；工具调用检测（`tool_call_log` 持久化、`/api/tools/stats`、设置面板统计视图、评测 `toolReport`）上线；前端 UI 债（TD-06/11/19）完成焦点保持、绑定断言与错误文案单一来源。
+**定稿说明**：本版为代码基线候选版，发布门槛（真实脱敏语料、真人走查、真实 dsh/模型端到端等）仍未闭合，`--release-gate` 在真实语料 0 例时按预期失败（组织性阻断，不视为本轮阻塞项）；发布定位与逐项门槛见 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md)（原阶段验收快照 `NEXT_STAGE_ACCEPTANCE` 已完结并清理）。四条主线一句话带过：内核技术债（TD-01/03/04/05）以行为保持方式拆分 `chat()` 并补齐内核守卫；知识复核机制（90 天周期、`tools/knowledge_review.py` 离线门禁、`knowledge_review_due` 提示）与 rate card `2026.11.01` 重标定（blocked 品类 7 → 3）落地；工具调用检测（`tool_call_log` 持久化、`/api/tools/stats`、设置面板统计视图、评测 `toolReport`）上线；前端 UI 债（TD-06/11/19）完成焦点保持、绑定断言与错误文案单一来源。
 
 ### 继承的 1.2.0 后改造（Unreleased 收口索引）
 
@@ -292,7 +293,7 @@ v1.5 薄背包按 [v1.5 薄背包执行计划](docs/plan/v15-thin-backlog-plan.m
 - **恢复与交接**：409差异恢复、候选确认不重放、未知提交按订单核对、同事务持久operationId回执；JSON/Markdown/CSV和打印消费权威交接文档，版本变化使确认失效；A4分组与页码。
 - **运行与依据**：共享请求截止时间、SQLite备份恢复/保留策略接口、五个可复核成本算例与通用mock接入包。
 - **扫描误报**：Google密钥模式增加token起始边界，避免浏览器PNG/ZIP内嵌Base64随机碰撞；保留文本、引号和URL参数检出，增加安全回归。
-- **本轮验收**：463项Python；Chromium/WebKit各26项完整+2项边界+1项CSV定向、原Chromium8项通过；Firefox启动环境阻断。真实0例严格门槛仍失败，真人/实际手机/真实模型待验，见 `docs/NEXT_STAGE_ACCEPTANCE.md`。
+- **本轮验收**：463项Python；Chromium/WebKit各26项完整+2项边界+1项CSV定向、原Chromium8项通过；Firefox启动环境阻断。真实0例严格门槛仍失败，真人/实际手机/真实模型待验（原阶段验收稿 `NEXT_STAGE_ACCEPTANCE` 已完结并清理）。
 
 - **业务契约与感知**：增加业务订单 schema 2.0 派生视图，缺失值为 null，低置信值以待确认候选表达；统一 cm/in/ISO 216 尺寸到 mm，克重到 g/m²，包装内外/成品/展开/刀模尺寸分开；记录原文证据、否定和修改，修复多产品字段归属。
 - **存储**：新增 OrderStore 协议、SQLite/memory 实现和可信 custom registry；Memory 保留兼容 facade。订单快照、事件、消息、报价请求与审计分表，所有 Agent 保存使用 revision CAS；旧 JSON 迁移保留原文备份。内部状态迁移版本 3、业务订单 2.0、存储契约 1.0 分别管理。

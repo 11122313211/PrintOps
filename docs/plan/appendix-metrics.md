@@ -2,7 +2,7 @@
 
 更新：2026-10-15。本文替代原 v0.12 历史度量方案的完成口径和命令说明；旧排期不再适用。**当前可直接使用评测脚本 JSON 和人工走查表；本地事件及聚合器在本文中仍是设计，不代表已实现。** 不存在可依赖的 `evaluate_agent.py --record` 或 `tools/metrics_report.py` 命令。
 
-权威任务卡、参与者分配、评分和原始记录格式见 [USER_WALKTHROUGH](../USER_WALKTHROUGH.md)。下一阶段工作包见 [NEXT_STAGE_PRODUCT_DESIGN_PLAN](../NEXT_STAGE_PRODUCT_DESIGN_PLAN.md)。
+权威任务卡、参与者分配、评分和原始记录格式见 [USER_WALKTHROUGH](../USER_WALKTHROUGH.md)。
 
 ## 1. 北极星的唯一完成定义
 

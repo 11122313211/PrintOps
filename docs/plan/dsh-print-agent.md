@@ -72,7 +72,7 @@ Web UI / dsh -> 统一 session-bound adapter -> Agent -> 受控 sidecar
 模式 A 永远保留为回退路径。模式 B 是首个验证目标：dsh 进程崩溃、超时、返回非法 JSON 或 MCP 不可用时，订单状态不能丢失，也不能被部分写入。
 
 在没有 Node/npm/pnpm 或 DeepSeek 凭据的开发机上，使用
-`tools/printops_local_host.py` 作为**纯 Python 标准库验证 host**：它发现项目 skills，
+`scripts/printops_local_host.py` 作为**纯 Python 标准库验证 host**：它发现项目 skills，
 通过同一个 stdio launcher 做 MCP transcript smoke，再把消息交给确定性 PrintOps Agent。
 该 host 是 dsh 的本地替代验证路径，不执行真实模型调用，也不改变 dsh 集成默认关闭的策略。
 
@@ -196,7 +196,7 @@ dsh 侧的 MCP 配置应使用官方 client overlay 的形状，并保持默认�
         transport: stdio
         command: python3
         args:
-          - !!js '`${process.cwd()}/tools/dsh_mcp_launcher.py`'
+          - !!js '`${process.cwd()}/scripts/dsh_mcp_launcher.py`'
           - --session-id
           - !!js 'process.env.PRINTOPS_MCP_SESSION_ID ?? ""'
           - --capabilities
@@ -376,7 +376,7 @@ API key、绝对路径或内部堆栈。
 
 1. 使用 `.dsh/runtime.lock.json` 固定 dsh/Node/client 版本；将
    `profile.example.json` 按锁定版本的真实 schema 转换并确认 skill 插件实际加载。
-2. 先运行 `python3 tools/dsh_mcp_smoke.py`，再在真实 dsh 中用只读 stdio MCP adapter
+2. 先运行 `python3 scripts/dsh_mcp_smoke.py`，再在真实 dsh 中用只读 stdio MCP adapter
    跑 `validate_order` 和 `explain_print_term` 协议 smoke。
 3. 在真实 dsh 中验证已实现的 session-bound patch bridge；分别覆盖“建议不落库”和
    “受限增量落库”的契约，并检查 CAS、幂等和 provenance 拒绝路径。

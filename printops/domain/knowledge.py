@@ -113,7 +113,7 @@ from printops.runtime.paths import DEFAULT_RATE_CARD as RATE_CARD_PATH
 # Compatibility facade; all monetary parameters live in a versioned JSON card.
 # Read directly from the versioned JSON file so this foundational catalog stays
 # decoupled from pricing_engine (fan-out = 0). Full schema validation happens in
-# pricing_engine.load_rate_card() and tools/knowledge_review.py.
+# pricing_engine.load_rate_card() and scripts/knowledge_review.py.
 PRICE_MODEL: dict[str, Any] = json.loads(RATE_CARD_PATH.read_text(encoding="utf-8"))
 PRICE_MODEL_VERSION = PRICE_MODEL["version"]
 

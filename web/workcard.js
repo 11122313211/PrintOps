@@ -3,7 +3,7 @@
    值以“待确认/待补充”原样呈现）、工艺方案、印刷文件与检查范围、文件基础检查
    表、文件复核提醒、交接说明，外加确认时间/版本与页脚。零依赖 Canvas 手绘
    （项目不引第三方渲染库），预览即导出——对话框里展示的就是最终下载/复制的
-   同一张画布。颜色一律运行时读取 styles.css 设计令牌，令牌调整（含文件末尾
+   同一张画布。颜色一律运行时读取 web/css/tokens.css 设计令牌，令牌调整（含文件末尾
    二次覆盖与高对比主题）无需同步本文件。 */
 (function (root, factory) {
   "use strict";
@@ -800,7 +800,7 @@
   }
 
   let wired = false, dialog, canvasSlot, downloadButton, copyButton, current = null, currentCanvas = null;
-  // app.js 打开预览时传入自己的 showToast；未传则回退到全局（便于独立调试）。
+  // web/js/export.js 打开预览时传入自己的 showToast；未传则回退到全局（便于独立调试）。
   let notifier = null;
   function notify(message, type) {
     const deliver = notifier || (typeof window.showToast === "function" ? window.showToast : null);

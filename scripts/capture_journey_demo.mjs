@@ -38,7 +38,6 @@ try {
  await expect(page.locator('#order-toggle')).toHaveAttribute('aria-expanded','true');
  await expect(page.locator('#quick-replies button')).toHaveCount(3);
  await expect(page.locator('#message-input')).toHaveCount(1);
- await page.screenshot({path:`${output}/first-use.png`});
  const records=[],printChecks=[];
  const seeds=[
   {productType:'名片',quantity:'500张',size:'90×54mm',paper:'300g白卡纸',printing:'双面四色',finishing:'无特殊工艺',binding:'无需装订',deadline:'下周内'},
@@ -97,7 +96,7 @@ try {
  await page.screenshot({path:`${output}/mobile-390.png`,fullPage:true});
  if(errors.length)throw new Error(errors.join('\n'));
  await writeFile(`${output}/capture-summary.json`,JSON.stringify({synthetic:true,customerData:false,records,printChecks,browser:`Chromium ${browser.version()}`,viewportChecks:['1440x1000','390x844'],humanUsabilityValidated:false,fpsMeasured:false},null,2));
- for(const file of ['first-use.png','workbench.png','plan-comparison.png','mobile-390.png'])await copyFile(`${output}/${file}`,`docs/screenshots/${file}`);
+ for(const file of ['workbench.png','plan-comparison.png','mobile-390.png'])await copyFile(`${output}/${file}`,`docs/screenshots/${file}`);
  console.log(JSON.stringify(records));
  await context.close();
 } finally { await browser.close(); }

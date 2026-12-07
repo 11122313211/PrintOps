@@ -18,8 +18,8 @@
 提交前可在仓库根目录运行：
 
 ```bash
-python3 tools/repo_guard.py
-python3 tools/secret_scan.py
+python3 scripts/repo_guard.py
+python3 scripts/secret_scan.py
 ```
 
 `repo_guard.py` 只检查 Git 视角下的文件，不会读取或上传这些本地数据。

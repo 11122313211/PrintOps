@@ -1,4 +1,4 @@
-"""Tests for the annotation helper (tools/annotate_case.py, 门槛 4 support).
+"""Tests for the annotation helper (scripts/annotate_case.py, 门槛 4 support).
 
 The helper must only *suggest* agent-extracted values for human review:
 system defaults and recommendation-carried values never enter the draft, and
