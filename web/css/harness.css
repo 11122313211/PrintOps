@@ -65,6 +65,9 @@
 }
 
 .harness-meta-pill.is-action {
+  position: relative;
+  justify-content: center;
+  padding: 0 10px;
   color: var(--red-deep);
   background: var(--paper-light);
   border-color: var(--line-strong);
@@ -957,9 +960,13 @@
   .harness-delta-chip,
   .command-palette-item,
   .change-notice-undo,
-  .change-notice-dismiss,
-  .harness-meta-pill.is-action {
+  .change-notice-dismiss {
     min-height: 44px;
+  }
+  .harness-meta-pill.is-action::after {
+    content: "";
+    position: absolute;
+    inset: -11px -4px;
   }
   .change-notice-dismiss {
     min-width: 44px;

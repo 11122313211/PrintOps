@@ -7,6 +7,8 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -171,6 +173,53 @@ class HeadlessStreamAndServerTest(unittest.TestCase):
             self.assertEqual(payload["storageMode"], "cli")
             self.assertEqual(Path(payload["dataDir"]).resolve(), data_dir.resolve())
             self.assertEqual(Path(payload["memoryPath"]).resolve(), (data_dir / "agent.sqlite3").resolve())
+
+    def test_cross_platform_launch_scripts_unify_on_desktop_launcher(self):
+        for name in ("start_windows.bat", "start_windows.ps1", "start_mac.sh"):
+            text = (paths.REPO_ROOT / name).read_text(encoding="utf-8")
+            self.assertIn("printops.desktop.launcher", text, name)
+            self.assertIn("-B", text, name)
+
+    @unittest.skipUnless(os.name == "nt", "Windows-only batch and PowerShell launcher check")
+    def test_windows_launch_scripts_support_check_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "script-data"
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.bind(("127.0.0.1", 0))
+                free_port = sock.getsockname()[1]
+            env = {k: v for k, v in os.environ.items() if not k.startswith("PRINTOPS_")}
+            env["PYTHONUTF8"] = "1"
+            env["PRINTOPS_PYTHON"] = sys.executable
+
+            bat = subprocess.run(
+                ["cmd", "/c", "start_windows.bat", "--check", "--port", str(free_port), "--data-dir", str(data_dir)],
+                cwd=str(paths.REPO_ROOT), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(bat.returncode, 0, bat.stderr or bat.stdout)
+            self.assertTrue(json.loads(bat.stdout.strip().splitlines()[-1])["ok"])
+
+            ps_exe = shutil.which("powershell") or shutil.which("pwsh")
+            if ps_exe:
+                ps1 = subprocess.run(
+                    [ps_exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                     str(paths.REPO_ROOT / "start_windows.ps1"),
+                     "--check", "--port", str(free_port), "--data-dir", str(data_dir)],
+                    cwd=str(paths.REPO_ROOT), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(ps1.returncode, 0, ps1.stderr or ps1.stdout)
+                self.assertTrue(json.loads(ps1.stdout.strip().splitlines()[-1])["ok"])
+
+    def test_trace_jump_pill_keeps_horizontal_capsule_without_44px_min_height(self):
+        css = (paths.REPO_ROOT / "web" / "css" / "harness.css").read_text(encoding="utf-8")
+        media_idx = css.index("@media (max-width: 1050px)")
+        media_block = css[media_idx : css.index("@media (max-width: 700px)")]
+        for rule in media_block.split("}"):
+            if "{" not in rule:
+                continue
+            selector, body = rule.split("{", 1)
+            if ".harness-meta-pill.is-action" in selector and "::after" not in selector:
+                self.assertNotIn("min-height", body)
+        self.assertIn(".harness-meta-pill.is-action::after", media_block)
 
 
 class DesktopLauncherAndBuildHelpersTest(unittest.TestCase):
