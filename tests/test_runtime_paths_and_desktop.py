@@ -174,45 +174,100 @@ class HeadlessStreamAndServerTest(unittest.TestCase):
             self.assertEqual(Path(payload["dataDir"]).resolve(), data_dir.resolve())
             self.assertEqual(Path(payload["memoryPath"]).resolve(), (data_dir / "agent.sqlite3").resolve())
 
-    def test_cross_platform_launch_scripts_unify_on_desktop_launcher(self):
-        for name in ("start_windows.bat", "start_windows.ps1", "start_mac.sh"):
-            text = (paths.REPO_ROOT / name).read_text(encoding="utf-8")
-            self.assertIn("printops.desktop.launcher", text, name)
-            self.assertIn("-B", text, name)
+    def test_single_start_bat_unifies_on_desktop_launcher(self):
+        script = paths.REPO_ROOT / "start.bat"
+        self.assertTrue(script.is_file(), "start.bat must exist as the single startup script")
+        for legacy in ("start_windows.bat", "start_windows.ps1", "start_mac.sh"):
+            self.assertFalse((paths.REPO_ROOT / legacy).exists(), f"legacy script should be removed: {legacy}")
 
-    @unittest.skipUnless(os.name == "nt", "Windows-only batch and PowerShell launcher check")
-    def test_windows_launch_scripts_support_check_flag(self):
+        raw = script.read_bytes()
+        text = raw.decode("utf-8")
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), "cmd.exe .bat must not have UTF-8 BOM")
+        self.assertGreater(raw.count(b"\r\n"), 0)
+        self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"), "start.bat must use CRLF")
+        self.assertIn("printops.desktop.launcher", text)
+        self.assertIn("-B", text)
+        self.assertIn("--detach", text)
+        self.assertIn("PRINTOPS_PYTHON", text)
+        self.assertIn(".venv", text)
+        self.assertNotIn("pythonw.exe", text, "pythonw handoff belongs in launcher.py")
+
+        pyproject = (paths.REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('printops = "printops.desktop.launcher:main"', pyproject)
+
+    @unittest.skipUnless(os.name == "nt", "Windows-only start.bat launcher check")
+    def test_start_bat_works_from_cmd_and_powershell(self):
         with tempfile.TemporaryDirectory() as tmp:
-            data_dir = Path(tmp) / "script-data"
+            spaced = Path(tmp) / "dir with space"
+            spaced.mkdir()
+            data_dir = spaced / "script data"
+            shim = spaced / "py shim.cmd"
+            shim.write_text(f'@"{sys.executable}" %*\r\n', encoding="utf-8")
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.bind(("127.0.0.1", 0))
                 free_port = sock.getsockname()[1]
             env = {k: v for k, v in os.environ.items() if not k.startswith("PRINTOPS_")}
             env["PYTHONUTF8"] = "1"
-            env["PRINTOPS_PYTHON"] = sys.executable
+            env["PRINTOPS_NO_PAUSE"] = "1"
+            env["PRINTOPS_PYTHON"] = str(shim)
 
             bat = subprocess.run(
-                ["cmd", "/c", "start_windows.bat", "--check", "--port", str(free_port), "--data-dir", str(data_dir)],
+                ["cmd", "/c", "start.bat", "--check", "--port", str(free_port), "--data-dir", str(data_dir)],
                 cwd=str(paths.REPO_ROOT), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
             )
             self.assertEqual(bat.returncode, 0, bat.stderr or bat.stdout)
-            self.assertTrue(json.loads(bat.stdout.strip().splitlines()[-1])["ok"])
+            bat_payload = json.loads(bat.stdout.strip().splitlines()[-1])
+            self.assertTrue(bat_payload["ok"])
+            self.assertEqual(Path(bat_payload["dataDir"]).resolve(), data_dir.resolve())
+
+            bat_bad = subprocess.run(
+                ["cmd", "/c", "start.bat"],
+                cwd=str(paths.REPO_ROOT),
+                env=dict(env, PRINTOPS_PYTHON=str(spaced / "missing_python.exe")),
+                capture_output=True, text=True, encoding="utf-8", check=False, timeout=15,
+            )
+            self.assertNotEqual(bat_bad.returncode, 0)
+            self.assertIn("PRINTOPS_PYTHON", bat_bad.stderr)
 
             ps_exe = shutil.which("powershell") or shutil.which("pwsh")
             if ps_exe:
-                ps1 = subprocess.run(
-                    [ps_exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                     str(paths.REPO_ROOT / "start_windows.ps1"),
-                     "--check", "--port", str(free_port), "--data-dir", str(data_dir)],
+                ps_data = str(data_dir).replace("'", "''")
+                ps_bat = subprocess.run(
+                    [ps_exe, "-NoProfile", "-Command",
+                     f"& .\\start.bat --check --port {free_port} --data-dir '{ps_data}'; exit $LASTEXITCODE"],
                     cwd=str(paths.REPO_ROOT), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
                 )
-                self.assertEqual(ps1.returncode, 0, ps1.stderr or ps1.stdout)
-                self.assertTrue(json.loads(ps1.stdout.strip().splitlines()[-1])["ok"])
+                self.assertEqual(ps_bat.returncode, 0, ps_bat.stderr or ps_bat.stdout)
+                ps_payload = json.loads(ps_bat.stdout.strip().splitlines()[-1])
+                self.assertTrue(ps_payload["ok"])
+                self.assertEqual(Path(ps_payload["dataDir"]).resolve(), data_dir.resolve())
+
+    def test_server_open_browser_timer_is_daemon_and_cancelled_on_shutdown(self):
+        fake_httpd = mock.MagicMock()
+        fake_httpd.server_address = ("127.0.0.1", 4174)
+        fake_httpd.max_connections = 64
+        fake_httpd.wait_for_idle.return_value = True
+        fake_timer = mock.MagicMock()
+
+        with mock.patch.object(web_server, "configure_logging"), \
+             mock.patch.object(web_server, "startup_checks", return_value=[]), \
+             mock.patch.object(web_server, "config_write_probe", return_value=""), \
+             mock.patch.object(web_server, "bind_server", return_value=fake_httpd), \
+             mock.patch.object(web_server, "install_signal_handlers", return_value=lambda: None), \
+             mock.patch.object(web_server, "_safe_write_line"), \
+             mock.patch.object(web_server.threading, "Timer", return_value=fake_timer) as timer_cls:
+            rc = web_server.main(["--open-browser"])
+
+        self.assertEqual(rc, 0)
+        timer_cls.assert_called_once()
+        self.assertTrue(fake_timer.daemon)
+        fake_timer.start.assert_called_once()
+        fake_timer.cancel.assert_called_once()
 
     def test_trace_jump_pill_keeps_horizontal_capsule_without_44px_min_height(self):
-        css = (paths.REPO_ROOT / "web" / "css" / "harness.css").read_text(encoding="utf-8")
+        css = (paths.REPO_ROOT / "frontend" / "src" / "styles" / "layout.css").read_text(encoding="utf-8")
         media_idx = css.index("@media (max-width: 1050px)")
-        media_block = css[media_idx : css.index("@media (max-width: 700px)")]
+        media_block = css[media_idx : css.index("@media (max-width: 1050px) and (max-height: 480px)")]
         for rule in media_block.split("}"):
             if "{" not in rule:
                 continue
@@ -265,6 +320,137 @@ class DesktopLauncherAndBuildHelpersTest(unittest.TestCase):
             finally:
                 second.release()
                 first.release()
+
+    def test_launcher_honors_env_no_tray_and_no_browser(self):
+        with mock.patch.object(launcher, "IS_WINDOWS", True), \
+             mock.patch.object(web_server, "main", return_value=0) as server_main, \
+             mock.patch.dict(os.environ, {"PRINTOPS_NO_TRAY": "1", "PRINTOPS_NO_BROWSER": "true"}, clear=False):
+            rc = launcher.main(["--detach"])
+        self.assertEqual(rc, 0)
+        server_main.assert_called_once_with(["--auto-port"])
+
+        with mock.patch.object(launcher, "IS_WINDOWS", True), \
+             mock.patch.object(web_server, "main", return_value=0) as server_main, \
+             mock.patch.dict(os.environ, {"PRINTOPS_NO_TRAY": "1", "PRINTOPS_NO_BROWSER": "0"}, clear=False):
+            rc = launcher.main(["--detach", "--port", "4205"])
+        self.assertEqual(rc, 0)
+        server_main.assert_called_once_with(["--port", "4205", "--open-browser"])
+
+    def test_launcher_detach_forwards_flags_and_releases_lock_before_spawn(self):
+        events: list[str] = []
+
+        class FakeLock:
+            def __init__(self, _name: str) -> None:
+                pass
+
+            def acquire(self) -> bool:
+                events.append("acquire")
+                return True
+
+            def release(self) -> None:
+                events.append("release")
+
+        captured: dict[str, object] = {}
+
+        def fake_spawn(pyw: Path, parsed_args, *, no_browser: bool, cwd=None):
+            events.append("spawn")
+            captured["pyw"] = pyw
+            captured["argv"] = launcher.build_detached_argv(parsed_args, no_browser=no_browser)
+            return mock.MagicMock()
+
+        fake_pyw = Path("/fake/dir with space/pythonw.exe")
+        with mock.patch.object(launcher, "IS_WINDOWS", True), \
+             mock.patch.object(paths, "is_frozen", return_value=False), \
+             mock.patch.object(launcher, "is_gui_python_executable", return_value=False), \
+             mock.patch.object(launcher, "find_pythonw_executable", return_value=fake_pyw), \
+             mock.patch.object(launcher, "SingleInstanceLock", FakeLock), \
+             mock.patch.object(launcher, "spawn_detached_gui", side_effect=fake_spawn), \
+             mock.patch.object(web_server, "apply_data_dir") as apply_dir, \
+             mock.patch.object(web_server, "_safe_write_line"), \
+             mock.patch.dict(os.environ, {"PRINTOPS_NO_TRAY": "", "PRINTOPS_NO_BROWSER": ""}, clear=False):
+            rc = launcher.main(["--detach", "--port", "4210", "--data-dir", "D:/My Orders", "--no-browser"])
+
+        self.assertEqual(rc, 0)
+        apply_dir.assert_called_once_with("D:/My Orders")
+        self.assertEqual(events, ["acquire", "release", "spawn"])
+        self.assertEqual(captured["pyw"], fake_pyw)
+        self.assertEqual(
+            captured["argv"],
+            ["-B", "-m", "printops.desktop.launcher", "--port", "4210", "--data-dir", "D:/My Orders", "--no-browser"],
+        )
+
+    def test_launcher_single_instance_wakes_existing_before_detaching(self):
+        class BusyLock:
+            def __init__(self, _name: str) -> None:
+                self.released = False
+
+            def acquire(self) -> bool:
+                return False
+
+            def release(self) -> None:
+                self.released = True
+
+        with mock.patch.object(launcher, "IS_WINDOWS", True), \
+             mock.patch.object(paths, "is_frozen", return_value=False), \
+             mock.patch.object(launcher, "is_gui_python_executable", return_value=False), \
+             mock.patch.object(launcher, "SingleInstanceLock", BusyLock), \
+             mock.patch.object(launcher, "wait_for_existing_instance", return_value="http://localhost:4174"), \
+             mock.patch.object(launcher, "spawn_detached_gui") as spawn_mock, \
+             mock.patch.object(launcher.webbrowser, "open") as open_mock, \
+             mock.patch.object(web_server, "_safe_write_line"), \
+             mock.patch.dict(os.environ, {"PRINTOPS_NO_TRAY": "", "PRINTOPS_NO_BROWSER": ""}, clear=False):
+            rc = launcher.main(["--detach"])
+
+        self.assertEqual(rc, 0)
+        open_mock.assert_called_once_with("http://localhost:4174")
+        spawn_mock.assert_not_called()
+
+    def test_wait_for_existing_instance_retries_until_healthy(self):
+        reads = [None, {"url": "http://localhost:4174"}, {"url": "http://localhost:4174"}]
+        probes = [False, True]
+        with mock.patch.object(launcher, "read_instance_file", side_effect=reads), \
+             mock.patch.object(launcher, "probe_health", side_effect=probes), \
+             mock.patch.object(launcher.time, "sleep"):
+            url = launcher.wait_for_existing_instance(timeout=1.0, poll_interval=0.02)
+        self.assertEqual(url, "http://localhost:4174")
+
+    def test_launcher_returns_nonzero_when_tray_run_fails(self):
+        class OkLock:
+            def __init__(self, _name: str) -> None:
+                self.released = False
+
+            def acquire(self) -> bool:
+                return True
+
+            def release(self) -> None:
+                self.released = True
+
+        fake_httpd = mock.MagicMock()
+        fake_httpd.server_address = ("127.0.0.1", 4174)
+        fake_httpd.wait_for_idle.return_value = True
+        fake_tray = mock.MagicMock()
+        fake_tray.run.side_effect = OSError("Shell_NotifyIconW failed")
+
+        with self.assertLogs("printops.desktop.launcher", level="ERROR") as logs, \
+             mock.patch.object(launcher, "IS_WINDOWS", True), \
+             mock.patch.object(launcher, "SingleInstanceLock", OkLock), \
+             mock.patch.object(web_server, "configure_logging", return_value=None), \
+             mock.patch.object(web_server, "startup_checks", return_value=[]), \
+             mock.patch.object(web_server, "config_write_probe", return_value=""), \
+             mock.patch.object(web_server, "bind_server", return_value=fake_httpd), \
+             mock.patch.object(web_server, "install_signal_handlers", return_value=lambda: None), \
+             mock.patch.object(launcher, "write_instance_file"), \
+             mock.patch.object(launcher, "cleanup_instance_file"), \
+             mock.patch.object(launcher, "wait_until_ready", return_value=False), \
+             mock.patch.object(launcher, "WinTrayApp", return_value=fake_tray), \
+             mock.patch.object(launcher, "_notify_error") as notify_mock, \
+             mock.patch.dict(os.environ, {"PRINTOPS_NO_TRAY": "", "PRINTOPS_NO_BROWSER": "1"}, clear=False):
+            rc = launcher.main(["--foreground"])
+
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("系统托盘初始化失败" in line for line in logs.output))
+        notify_mock.assert_called_once()
+        fake_httpd.server_close.assert_called_once()
 
     def test_mcp_entry_version_flag(self):
         buf = io.StringIO()

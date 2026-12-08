@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RENDERER = ROOT / "web" / "markdown.js"
+RENDERER = ROOT / "web" / "assets" / "engines" / "markdown.js"
 NODE = shutil.which("node")
 EVENT_HANDLER = re.compile(r"\son[a-z]+\s*=", re.IGNORECASE)
 TAG = re.compile(r"<[^>]*>")
@@ -29,8 +29,10 @@ ALLOWED_TAGS = {
 
 
 HARNESS = """
-const markdown = require(process.argv[1]);
-const inputs = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
+const markdown = await import(pathToFileURL(process.argv[1]).href);
+const inputs = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 process.stdout.write(JSON.stringify(inputs.map((value) => markdown.render(value))));
 """
 
@@ -184,7 +186,7 @@ class MarkdownRenderTest(unittest.TestCase):
             json.dump(inputs, handle, ensure_ascii=False)
             handle.close()
             completed = subprocess.run(
-                [NODE, "-e", HARNESS, str(RENDERER), handle.name],
+                [NODE, "--input-type=module", "-e", HARNESS, str(RENDERER), handle.name],
                 capture_output=True, text=True, encoding="utf-8", timeout=60)
         finally:
             Path(handle.name).unlink(missing_ok=True)

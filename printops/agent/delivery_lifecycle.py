@@ -585,6 +585,7 @@ class DeliveryLifecycleMixin:
                 self._remember("assistant", message)
                 self._save()
                 return self._result([message], tool_result={"status": "blocked", "reason": "item_required"})
+            self.state["activeItemIndex"] = item_index
             item_order = self._item_order(item_index) or self.state["order"]
         else:
             item_order = self.state["order"]

@@ -140,24 +140,21 @@ class ServerContractTest(unittest.TestCase):
         self.assertEqual(result["test"]["chosenProtocol"], "chat_only")
 
     def test_settings_ui_has_distinct_agent_capability_states(self):
-        settings_ui = (server.STATIC_ROOT / "js" / "render" / "settings.js").read_text(encoding="utf-8")
-        page = (server.STATIC_ROOT / "index.html").read_text(encoding="utf-8")
+        settings_ui = (server.ROOT / "frontend" / "src" / "components" / "dialogs" / "SettingsDialog.tsx").read_text(encoding="utf-8")
         for label in ("Agent 工具链可用 · 原生工具", "Agent 工具链可用 · JSON 兼容",
                       "仅支持聊天 · 不满足 Agent 协议", "接口不可用"):
             self.assertIn(label, settings_ui)
         for element_id in ("capability-agent", "capability-json", "capability-native", "capability-chat"):
-            self.assertIn(f'id="{element_id}"', page)
+            self.assertIn(f'"{element_id}"', settings_ui)
 
     def test_chat_bubbles_and_composer_preview_use_the_markdown_renderer(self):
-        chat_ui = (server.STATIC_ROOT / "js" / "render" / "chat.js").read_text(encoding="utf-8")
-        page = (server.STATIC_ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn("renderMessageBody(bubble, text)", chat_ui)
-        self.assertIn("markdown.render(value)", chat_ui)
-        self.assertIn("renderComposerPreview", chat_ui)
-        self.assertIn('id="composer-preview-body"', page)
-        self.assertIn('id="preview-toggle"', page)
-        self.assertLess(page.index("markdown.js"), page.index("js/main.js"))
-        self.assertTrue((server.STATIC_ROOT / "markdown.js").is_file())
+        intake_ui = (server.ROOT / "frontend" / "src" / "components" / "intake" / "IntakePane.tsx").read_text(encoding="utf-8")
+        composer_ui = (server.ROOT / "frontend" / "src" / "components" / "intake" / "Composer.tsx").read_text(encoding="utf-8")
+        self.assertIn("renderMarkdown(", intake_ui)
+        self.assertIn("renderMarkdown(", composer_ui)
+        self.assertIn('id="composer-preview-body"', composer_ui)
+        self.assertIn('id="preview-toggle"', composer_ui)
+        self.assertTrue((server.STATIC_ROOT / "assets" / "engines" / "markdown.js").is_file())
 
     def test_multi_product_item_index_is_preserved_across_http_requests(self):
         initial = {
@@ -262,6 +259,7 @@ class ServerContractTest(unittest.TestCase):
         })
         self.assertTrue(checked["toolResult"]["ok"])
         self.assertEqual(checked["toolResult"]["itemIndex"], 1)
+        self.assertEqual(checked["activeItemIndex"], 1)
         self.assertEqual(checked["order"]["items"][1]["uploadedFile"], "fold.pdf")
 
     def test_preflight_route_does_not_guess_encryption_or_readability(self):

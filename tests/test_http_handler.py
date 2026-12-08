@@ -154,10 +154,18 @@ class HttpGateTest(unittest.TestCase):
     # -- static whitelist --------------------------------------------------
 
     def test_whitelisted_static_files_are_served(self):
-        for path in ("/", "/index.html", "/markdown.js?v=20260918-1",
-                     "/workbench.js", "/journey.js", "/workcard.js",
-                     "/js/main.js", "/js/store.js", "/js/render/chat.js",
-                     "/css/tokens.css", "/css/workbench.css"):
+        assets_dir = server.STATIC_ROOT / "assets"
+        bundle_css = next((p.name for p in sorted(assets_dir.glob("style-*.css"))), None)
+        bundle_js = next((p.name for p in sorted(assets_dir.glob("main-*.js"))), None)
+        self.assertIsNotNone(bundle_css)
+        self.assertIsNotNone(bundle_js)
+        for path in ("/", "/index.html",
+                     "/assets/engines/markdown.js?v=20260918-1",
+                     "/assets/engines/blueprint.js",
+                     "/assets/engines/pdf_parser.js",
+                     "/assets/engines/workcard.js",
+                     f"/assets/{bundle_css}",
+                     f"/assets/{bundle_js}"):
             status, _ = self.request(path, method="GET")
             self.assertEqual(status, 200, path)
 

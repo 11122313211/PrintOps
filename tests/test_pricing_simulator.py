@@ -471,27 +471,29 @@ class PricingSimulatorValidationAndBoundaryTest(unittest.TestCase):
 
 class PricingSimulatorFrontendAssetTest(unittest.TestCase):
     def test_js_syntax_exports_and_no_innerhtml(self):
-        js_path = ROOT / "web" / "js" / "pricing_simulator.js"
-        self.assertTrue(js_path.is_file())
-        source = js_path.read_text(encoding="utf-8")
+        tsx_path = ROOT / "frontend" / "src" / "components" / "compare" / "PricingSimulator.tsx"
+        self.assertTrue(tsx_path.is_file())
+        source = tsx_path.read_text(encoding="utf-8")
 
-        # 严禁 innerHTML（XSS 红线）
+        # 严禁 innerHTML / dangerouslySetInnerHTML（XSS 红线）
         self.assertNotIn("innerHTML", source)
         self.assertNotIn("outerHTML", source)
         self.assertNotIn("insertAdjacentHTML", source)
+        self.assertNotIn("dangerouslySetInnerHTML", source)
 
-        # 顶层 ESM 导出检查
-        exports = set(
-            re.findall(r"^export\s+(?:async\s+)?(?:function|const|let|var)\s+([A-Za-z0-9_$]+)", source, re.M)
-        )
-        self.assertIn("renderPricingSimulator", exports)
-        self.assertIn("resetSimulatorState", exports)
+        # 顶层导出检查
+        self.assertIn("export function PricingSimulator", source)
+        store_path = ROOT / "frontend" / "src" / "stores" / "useSimulatorStore.ts"
+        self.assertTrue(store_path.is_file())
+        self.assertIn("reset:", store_path.read_text(encoding="utf-8"))
 
-        # node --check 语法校验
+        # 验证已编译产物通过 node --check
         node = shutil.which("node")
+        bundle_files = sorted((ROOT / "web" / "assets").glob("chunk-views-*.js"))
+        self.assertTrue(bundle_files, "Missing compiled views chunk under web/assets/")
         if node:
             proc = subprocess.run(
-                [node, "--check", str(js_path)],
+                [node, "--check", str(bundle_files[0])],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -500,14 +502,17 @@ class PricingSimulatorFrontendAssetTest(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
     def test_css_balanced_braces_tokens_and_responsive_rules(self):
-        css_path = ROOT / "web" / "css" / "pricing-simulator.css"
-        self.assertTrue(css_path.is_file())
-        text = css_path.read_text(encoding="utf-8")
+        theme_css = ROOT / "frontend" / "src" / "styles" / "theme.css"
+        layout_css = ROOT / "frontend" / "src" / "styles" / "layout.css"
+        self.assertTrue(theme_css.is_file())
+        self.assertTrue(layout_css.is_file())
+        text = theme_css.read_text(encoding="utf-8") + "\n" + layout_css.read_text(encoding="utf-8")
         cleaned = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
         self.assertEqual(cleaned.count("{"), cleaned.count("}"))
         self.assertIn('html[data-theme="high-contrast"]', text)
-        self.assertIn("var(--paper-light)", text)
-        self.assertIn("@media (max-width: 440px)", text)
+        self.assertIn('html[data-theme="dark"]', text)
+        self.assertIn("--bg-card:", text)
+        self.assertIn("@media (max-width: 1050px)", text)
 
 
 if __name__ == "__main__":

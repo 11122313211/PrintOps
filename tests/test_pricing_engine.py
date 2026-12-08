@@ -94,6 +94,19 @@ class PricingEngineTest(unittest.TestCase):
         self.assertEqual(self.estimate({"paper": "特种纸"})["status"], "blocked")
         self.assertEqual(self.estimate({"printing": "四色印刷"})["status"], "blocked")
 
+    def test_common_double_coated_alias_prices_while_specialty_remains_blocked(self):
+        flyer = self.estimate({
+            "productType": "单页",
+            "quantityValue": 500,
+            "quantityUnit": "张",
+            "quantity": "500 张",
+            "size": "210×297 mm",
+            "paper": "157 g/m² 双铜版纸",
+            "printing": "双面四色",
+        })
+        self.assertEqual(flyer["status"], "ready")
+        self.assertNotIn("material", flyer["coverage"]["missingDrivers"])
+
     def test_newly_calibrated_categories_price_and_keep_unknowns_partial(self):
         # 2026.11.01 narrowed blocked from 7 to 3 categories; the newly
         # calibrated ones must price end-to-end while genuinely unsupported

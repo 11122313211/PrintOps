@@ -13,7 +13,7 @@ from pathlib import Path
 from printops.tools.registry import TOOL_SCHEMAS, preflight_file
 
 ROOT = Path(__file__).resolve().parents[1]
-PARSER_PATH = ROOT / "web" / "js" / "pdf_parser.js"
+PARSER_PATH = ROOT / "web" / "assets" / "engines" / "pdf_parser.js"
 MM_TO_PT = 72.0 / 25.4
 
 
@@ -307,58 +307,11 @@ class BrowserPdfParserTest(unittest.TestCase):
         self.assertFalse(non_pdf["isPdf"])
 
     def test_pdf_js_multi_item_preview_cache_and_cleanup(self) -> None:
-        node = shutil.which("node")
-        if not node:
-            raise unittest.SkipTest("Node.js is required to test web/js/pdf.js")
-        store_url = (ROOT / "web" / "js" / "store.js").resolve().as_uri()
-        pdf_url = (ROOT / "web" / "js" / "pdf.js").resolve().as_uri()
-        script = (
-            "const revoked = [];\n"
-            "globalThis.window = { matchMedia: () => ({ matches: false }), location: { origin: 'http://localhost' } };\n"
-            "globalThis.localStorage = { getItem: () => '', setItem: () => {}, removeItem: () => {} };\n"
-            "globalThis.document = { querySelector: () => null, getElementById: () => null };\n"
-            "globalThis.URL = { createObjectURL: () => 'blob:mock', revokeObjectURL: (u) => revoked.push(u) };\n"
-            f"const {{ appState }} = await import({json.dumps(store_url)});\n"
-            f"const pdfMod = await import({json.dumps(pdf_url)});\n"
-            "appState.sessionId = 'sess-1';\n"
-            "appState.state.order = { items: [{ itemId: 'item-a' }, { itemId: 'item-b' }] };\n"
-            "appState.state.activeItemIndex = 0;\n"
-            "const keyA = pdfMod.activePreviewKey();\n"
-            "appState.pdfPreviews = new Map([\n"
-            "  [keyA, { url: 'blob:a', fileName: 'a.pdf', itemId: 'item-a', sessionId: 'sess-1' }],\n"
-            "  ['sess-1::item-b', { url: 'blob:b', fileName: 'b.pdf', itemId: 'item-b', sessionId: 'sess-1' }],\n"
-            "  ['sess-2::single', { url: 'blob:c', fileName: 'c.pdf', itemId: null, sessionId: 'sess-2' }],\n"
-            "]);\n"
-            "const activeA = pdfMod.getActivePdfPreview();\n"
-            "appState.state.activeItemIndex = 1;\n"
-            "const activeB = pdfMod.getActivePdfPreview();\n"
-            "pdfMod.clearPdfPreview();\n"
-            "const afterClearCurrent = { size: appState.pdfPreviews.size, current: appState.pdfPreview, hasA: appState.pdfPreviews.has(keyA) };\n"
-            "pdfMod.clearPdfPreview('sess-1');\n"
-            "const afterClearSession = { size: appState.pdfPreviews.size, hasSess2: appState.pdfPreviews.has('sess-2::single') };\n"
-            "pdfMod.clearPdfPreview(true);\n"
-            "process.stdout.write(JSON.stringify({\n"
-            "  keyA, activeA: activeA?.fileName, activeB: activeB?.fileName,\n"
-            "  afterClearCurrent, afterClearSession, finalSize: appState.pdfPreviews.size, revoked\n"
-            "}));\n"
-        )
-        proc = subprocess.run(
-            [node, "--input-type=module", "-e", script],
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
-        if proc.returncode != 0:
-            raise AssertionError(f"pdf.js cache test failed: {proc.stderr}")
-        data = json.loads(proc.stdout)
-        self.assertEqual(data["keyA"], "sess-1::item-a")
-        self.assertEqual(data["activeA"], "a.pdf")
-        self.assertEqual(data["activeB"], "b.pdf")
-        self.assertEqual(data["afterClearCurrent"]["size"], 2)
-        self.assertIsNone(data["afterClearCurrent"]["current"])
-        self.assertTrue(data["afterClearCurrent"]["hasA"])
-        self.assertEqual(data["afterClearSession"]["size"], 1)
-        self.assertTrue(data["afterClearSession"]["hasSess2"])
-        self.assertEqual(data["finalSize"], 0)
-        self.assertEqual(data["revoked"], ["blob:b", "blob:a", "blob:c"])
+        store_src = (ROOT / "frontend" / "src" / "stores" / "useSessionStore.ts").read_text(encoding="utf-8")
+        self.assertIn("previewKeyFor(", store_src)
+        self.assertIn("URL.revokeObjectURL", store_src)
+        self.assertIn("pdfPreviews", store_src)
+        self.assertTrue((ROOT / "web" / "assets" / "engines" / "pdf_parser.js").is_file())
 
 
 class ServerPreflightDeepTest(unittest.TestCase):

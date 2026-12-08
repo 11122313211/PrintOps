@@ -220,14 +220,15 @@ def perceive(text: str, allow_multi: bool = True, product_hint: str = "") -> tup
         data["orientation"] = "横版"; confidence["orientation"] = 0.85
     elif re.search(r"竖版|竖向|纵向|直式", text):
         data["orientation"] = "竖版"; confidence["orientation"] = 0.85
-    paper_match = re.search(r"(\d{2,3})\s*(?:g|克)\s*(哑粉纸|铜版纸|白卡纸|牛皮纸|胶版纸|淋膜纸|无碳纸)", text, re.I)
+    paper_match = re.search(r"(\d{2,3})\s*(?:g|克)\s*(哑粉纸|双铜版纸|双铜纸|双铜|铜版纸|白卡纸|牛皮纸|胶版纸|淋膜纸|无碳纸)", text, re.I)
     if paper_match:
-        data["paper"] = f"{paper_match.group(1)}g {paper_match.group(2)}"
+        matched_paper = "铜版纸" if paper_match.group(2) in {"双铜版纸", "双铜纸", "双铜"} else paper_match.group(2)
+        data["paper"] = f"{paper_match.group(1)}g {matched_paper}"
         confidence["paper"] = 0.9
     else:
-        for item in ["特种纸", "牛皮纸", "白卡纸", "铜版纸", "哑粉纸", "胶版纸", "淋膜纸", "无碳纸"]:
+        for item in ["特种纸", "牛皮纸", "白卡纸", "双铜版纸", "双铜纸", "双铜", "铜版纸", "哑粉纸", "胶版纸", "淋膜纸", "无碳纸"]:
             if item in text:
-                data["paper"] = item
+                data["paper"] = "铜版纸" if item in {"双铜版纸", "双铜纸", "双铜"} else item
                 confidence["paper"] = 0.75
                 break
     if re.search(r"双面|两面", text):

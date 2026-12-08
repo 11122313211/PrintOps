@@ -71,7 +71,10 @@ htmlcov/
 .tox/
 .hypothesis/
 test-results/
+playwright-report/
 node_modules/
+frontend/.dist-stage/
+*.tsbuildinfo
 .pnpm-store/
 npm-debug.log*
 yarn-debug.log*

@@ -244,49 +244,38 @@ def check_js_syntax(root: Path = ROOT) -> tuple[list[str], int]:
 
 
 def check_esm_imports(root: Path = ROOT) -> list[str]:
-    """Verify relative ES module import paths and named exports under ``web/js/``."""
-    web_js = root / "web" / "js"
-    if not web_js.is_dir():
-        return []
-    exports_map: dict[Path, set[str]] = {}
-    for path in sorted(web_js.rglob("*.js")):
-        text = path.read_text(encoding="utf-8")
-        exports_map[path.resolve()] = set(
-            re.findall(r"^export\s+(?:async\s+)?(?:function|const|let|var)\s+([A-Za-z0-9_$]+)", text, re.M)
-        )
+    """Verify compiled frontend bundle entrypoints exist under ``web/``."""
+    web_dir = root / "web"
     errors: list[str] = []
-    for path in sorted(web_js.rglob("*.js")):
-        text = path.read_text(encoding="utf-8")
-        for match in re.finditer(r'import\s*\{([^}]+)\}\s*from\s*"([^"]+)"', text):
-            names = [item.strip().split(" as ")[0].strip() for item in match.group(1).split(",") if item.strip()]
-            target = (path.parent / match.group(2)).resolve()
-            if not target.is_file():
-                errors.append(f"前端 ES 模块导入目标不存在：{path.relative_to(root)} -> {match.group(2)}")
-                continue
-            target_exports = exports_map.get(target, set())
-            for name in names:
-                if name not in target_exports:
-                    errors.append(
-                        f"前端 ES 模块未导出符号：{path.relative_to(root)} 导入 {name} <- {match.group(2)}"
-                    )
+    index_html = web_dir / "index.html"
+    if not index_html.is_file():
+        errors.append("缺少前端构建入口：web/index.html（请运行 npm run build）")
+        return errors
+    assets_dir = web_dir / "assets"
+    if not assets_dir.is_dir():
+        errors.append("缺少前端静态产物目录：web/assets/（请运行 npm run build）")
+        return errors
+    for engine_name in ("markdown.js", "pdf_parser.js", "blueprint.js", "workcard.js"):
+        if not (assets_dir / "engines" / engine_name).is_file():
+            errors.append(f"缺少前端纯引擎产物：web/assets/engines/{engine_name}（请运行 npm run build）")
     return errors
 
 
 def check_css_braces(root: Path = ROOT) -> list[str]:
-    """Verify every CSS file under ``web/`` has balanced braces."""
-    web_dir = root / "web"
-    if not web_dir.is_dir():
-        return []
+    """Verify every CSS file under ``web/`` and ``frontend/src/`` has balanced braces."""
     errors: list[str] = []
-    for path in sorted(web_dir.rglob("*.css")):
-        text = path.read_text(encoding="utf-8")
-        # Strip comments and string literals before counting braces
-        cleaned = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-        cleaned = re.sub(r'"(?:\\.|[^"\\])*"', '""', cleaned)
-        cleaned = re.sub(r"'(?:\\.|[^'\\])*'", "''", cleaned)
-        opens, closes = cleaned.count("{"), cleaned.count("}")
-        if opens != closes:
-            errors.append(f"CSS 花括号不平衡：{path.relative_to(root)} (open={opens}, close={closes})")
+    for base_dir in (root / "web", root / "frontend" / "src"):
+        if not base_dir.is_dir():
+            continue
+        for path in sorted(base_dir.rglob("*.css")):
+            text = path.read_text(encoding="utf-8")
+            # Strip comments and string literals before counting braces
+            cleaned = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            cleaned = re.sub(r'"(?:\\.|[^"\\])*"', '""', cleaned)
+            cleaned = re.sub(r"'(?:\\.|[^'\\])*'", "''", cleaned)
+            opens, closes = cleaned.count("{"), cleaned.count("}")
+            if opens != closes:
+                errors.append(f"CSS 花括号不平衡：{path.relative_to(root)} (open={opens}, close={closes})")
     return errors
 
 

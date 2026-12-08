@@ -1,11 +1,12 @@
-"""Desktop launcher entry point for PrintOps.exe (Python stdlib only).
+"""Unified desktop & CLI launcher entry point for PrintOps (Python stdlib only).
 
-负责以桌面应用形态运行 PrintOps 本地工作台：
-1. 路径初始化与滚动文件日志；
-2. 基于数据目录的 Windows 单实例保护（二次双击自动唤醒已有浏览器页面）；
-3. 启动自检失败时弹出中文原生错误框，避免 GUI 无黑框模式下静默闪退；
-4. 端口冲突自动顺延（4174–4194），就绪后自动拉起默认浏览器；
-5. 通过纯标准库 Win32 系统托盘常驻，支持优雅停机与安全释放 SQLite。
+负责以统一入口运行 PrintOps 本地工作台（跨平台源码启动脚本与 Windows PrintOps.exe 共用）：
+1. 路径初始化与滚动文件日志，支持 PRINTOPS_NO_TRAY / PRINTOPS_NO_BROWSER 环境变量；
+2. 基于数据目录的 Windows 单实例保护（二次双击与快速连击均自动唤醒已有浏览器页面）；
+3. Windows 源码启动时自动将托盘模式无黑框转交至 pythonw.exe，并完整透传 CLI 参数；
+4. 启动自检失败时弹出中文原生错误框，避免 GUI 无黑框模式下静默闪退；
+5. 端口冲突自动顺延（4174–4194），就绪后自动拉起默认浏览器；
+6. 通过纯标准库 Win32 系统托盘常驻，支持优雅停机与安全释放 SQLite。
 """
 
 from __future__ import annotations
@@ -16,10 +17,12 @@ import json
 import logging
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+from typing import Mapping
 import urllib.error
 import urllib.request
 import webbrowser
@@ -122,6 +125,79 @@ def wait_until_ready(url: str, *, timeout: float = 3.0) -> bool:
     return False
 
 
+def env_flag(name: str, env: Mapping[str, str] | None = None) -> bool:
+    """Return True when an environment toggle is explicitly enabled."""
+    source = os.environ if env is None else env
+    return (source.get(name) or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_gui_python_executable(executable: str | Path | None = None) -> bool:
+    """Return True when running under Windows pythonw.exe (already console-free)."""
+    exe = Path(executable or sys.executable)
+    return exe.name.lower() == "pythonw.exe"
+
+
+def find_pythonw_executable(executable: str | Path | None = None) -> Path | None:
+    """Locate sibling pythonw.exe beside the active Python interpreter, if present."""
+    candidate = Path(executable or sys.executable).with_name("pythonw.exe")
+    return candidate if candidate.is_file() else None
+
+
+def build_detached_argv(args: argparse.Namespace, *, no_browser: bool) -> list[str]:
+    """Build pythonw.exe arguments forwarding all GUI-relevant CLI flags without --detach."""
+    forwarded = ["-B", "-m", "printops.desktop.launcher"]
+    if args.port is not None:
+        forwarded.extend(["--port", str(args.port)])
+    if args.data_dir:
+        forwarded.extend(["--data-dir", str(args.data_dir)])
+    if no_browser:
+        forwarded.append("--no-browser")
+    return forwarded
+
+
+def spawn_detached_gui(
+    pythonw: Path,
+    args: argparse.Namespace,
+    *,
+    no_browser: bool,
+    cwd: Path | None = None,
+) -> subprocess.Popen[bytes]:
+    """Hand off tray launch to a detached console-free pythonw.exe child process."""
+    creationflags = 0
+    if IS_WINDOWS:
+        creationflags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        )
+    return subprocess.Popen(
+        [str(pythonw), *build_detached_argv(args, no_browser=no_browser)],
+        cwd=str(cwd or Path.cwd()),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        creationflags=creationflags,
+    )
+
+
+def wait_for_existing_instance(
+    data_dir: Path | None = None,
+    *,
+    timeout: float = 2.0,
+    poll_interval: float = 0.12,
+) -> str:
+    """Wait briefly for an already-locked instance to finish publishing a healthy URL."""
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        existing = read_instance_file(data_dir)
+        existing_url = str(existing.get("url", "")).strip() if existing else ""
+        if existing_url and probe_health(existing_url, timeout=0.6):
+            return existing_url
+        if time.monotonic() >= deadline:
+            return ""
+        time.sleep(max(0.02, poll_interval))
+
+
 def _notify_error(message: str, log_path: Path | None, *, gui: bool) -> None:
     LOGGER.error("%s", message)
     web_server._safe_write_line(message, err=True)
@@ -136,18 +212,22 @@ def main(argv: list[str] | None = None) -> int:
     stdio_utf8.configure()
     parser = argparse.ArgumentParser(
         prog="PrintOps",
-        description="PrintOps 本地印刷订单工作台（Windows 桌面启动器）",
+        description="PrintOps 本地印刷订单工作台统一启动器（跨平台 / Windows 托盘）",
     )
     parser.add_argument("--port", type=int, default=None,
                         help=f"指定监听端口（默认 {web_server.DEFAULT_PORT}，桌面模式冲突自动顺延）")
     parser.add_argument("--data-dir", default=None,
-                        help="覆盖可写数据目录（默认便携版同级 data/，安装版 %%LOCALAPPDATA%%\\PrintOps\\data）")
+                        help="覆盖可写数据目录（默认源码态 data/、便携版同级 data/、安装版 %%LOCALAPPDATA%%\\PrintOps\\data）")
     parser.add_argument("--check", action="store_true",
                         help="仅执行启动自检并输出 JSON，不启动服务")
     parser.add_argument("--no-browser", action="store_true",
-                        help="启动后不自动打开系统默认浏览器")
+                        help="启动后不自动打开系统默认浏览器（也可设置 PRINTOPS_NO_BROWSER=1）")
     parser.add_argument("--no-tray", action="store_true",
-                        help="以纯后台/控制台服务模式运行，不创建系统托盘图标")
+                        help="以纯前台控制台服务模式运行，不创建系统托盘图标（也可设置 PRINTOPS_NO_TRAY=1）")
+    parser.add_argument("--detach", action="store_true",
+                        help="Windows 源码启动时自动转交无黑框 pythonw.exe 托盘运行并立即返回")
+    parser.add_argument("--foreground", action="store_true",
+                        help="强制在当前进程运行，忽略 --detach")
     parser.add_argument("--version", action="store_true",
                         help="输出 PrintOps 版本号并退出")
     args = parser.parse_args(argv)
@@ -159,8 +239,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.data_dir:
         web_server.apply_data_dir(args.data_dir)
 
-    # CLI 自检与无托盘模式直接委托标准 HTTP 服务入口，确保行为与 server.py 100% 一致
-    if args.check or args.no_tray or not IS_WINDOWS:
+    no_tray = bool(args.no_tray or env_flag("PRINTOPS_NO_TRAY"))
+    no_browser = bool(args.no_browser or env_flag("PRINTOPS_NO_BROWSER"))
+
+    # CLI 自检、无托盘模式或非 Windows 平台直接委托标准 HTTP 服务入口，确保行为与 server.py 一致
+    if args.check or no_tray or not IS_WINDOWS:
         forwarded: list[str] = []
         if args.port is not None:
             forwarded.extend(["--port", str(args.port)])
@@ -171,30 +254,59 @@ def main(argv: list[str] | None = None) -> int:
         else:
             if args.port is None:
                 forwarded.append("--auto-port")
-            if not args.no_browser:
+            if not no_browser:
                 forwarded.append("--open-browser")
         return web_server.main(forwarded)
 
     # Windows GUI 桌面托盘模式
-    log_path = web_server.configure_logging(force_file=True)
+    wants_detach = bool(
+        args.detach
+        and not args.foreground
+        and not paths.is_frozen()
+        and not is_gui_python_executable()
+    )
     port = web_server.PORT if args.port is None else args.port
     if not 0 <= port <= 65535:
-        _notify_error(f"端口 {port} 超出有效范围（0-65535）。", log_path, gui=True)
+        log_path = web_server.configure_logging(force_file=True)
+        _notify_error(
+            f"端口 {port} 超出有效范围（0-65535）。",
+            log_path,
+            gui=(not wants_detach or sys.stderr is None),
+        )
         return 1
 
     # 单实例互斥锁（按数据目录隔离）
     lock = SingleInstanceLock(mutex_name_for_data_dir(web_server.DATA_DIR))
     if not lock.acquire():
-        existing = read_instance_file(web_server.DATA_DIR)
-        existing_url = str(existing.get("url", "")) if existing else ""
-        if existing_url and probe_health(existing_url, timeout=1.5):
+        existing_url = wait_for_existing_instance(web_server.DATA_DIR, timeout=2.0)
+        if existing_url:
             LOGGER.info("检测到 PrintOps 已在运行，直接唤醒浏览器 url=%s", existing_url)
-            if not args.no_browser:
+            web_server._safe_write_line(f"PrintOps 已在运行（{existing_url}），正在唤醒工作台...")
+            if not no_browser:
                 webbrowser.open(existing_url)
             lock.release()
             return 0
-        # 偶发前一个实例正在退出：稍作等待再检查，不直接报错
+        # 偶发前一个实例正在退出：稍作等待后仍无响应，继续按常规流程启动
         LOGGER.warning("检测到已有互斥锁但健康检查未响应，继续尝试按常规流程启动")
+
+    # Windows 控制台脚本通过 --detach 启动时，无黑框转交 pythonw.exe，避免保留黑框与参数丢失
+    if wants_detach:
+        pyw = find_pythonw_executable()
+        if pyw is not None:
+            lock.release()
+            try:
+                spawn_detached_gui(pyw, args, no_browser=no_browser)
+            except OSError as error:
+                LOGGER.warning("pythonw.exe 后台转交失败，回退当前进程运行：%s", error)
+                lock.acquire()
+            else:
+                if no_browser:
+                    web_server._safe_write_line("PrintOps 已在系统托盘启动（已禁用自动打开浏览器）。")
+                else:
+                    web_server._safe_write_line("PrintOps 已在系统托盘启动，正在打开默认浏览器...")
+                return 0
+
+    log_path = web_server.configure_logging(force_file=True)
 
     problems = web_server.startup_checks(None)
     config_problem = web_server.config_write_probe(web_server.LLM_CONFIG_PATH.parent)
@@ -241,7 +353,7 @@ def main(argv: list[str] | None = None) -> int:
     server_thread = threading.Thread(target=_serve_worker, name="printops-http-server", daemon=True)
     server_thread.start()
 
-    if wait_until_ready(url, timeout=3.0) and not args.no_browser:
+    if wait_until_ready(url, timeout=3.0) and not no_browser:
         webbrowser.open(url)
 
     def _shutdown_server() -> None:
@@ -286,9 +398,11 @@ def main(argv: list[str] | None = None) -> int:
     tray_ref.append(tray)
     restore_signals = web_server.install_signal_handlers(httpd)
 
+    exit_code = 0
     try:
         tray.run()
     except Exception as error:
+        exit_code = 1
         LOGGER.exception("系统托盘初始化失败")
         _notify_error(f"系统托盘初始化失败，服务已停止：{error}", log_path, gui=True)
     finally:
@@ -300,8 +414,8 @@ def main(argv: list[str] | None = None) -> int:
         httpd.server_close()
         cleanup_instance_file(web_server.DATA_DIR)
         lock.release()
-        LOGGER.info("desktop server stopped pid=%s", os.getpid())
-    return 0
+        LOGGER.info("desktop server stopped pid=%s exitCode=%s", os.getpid(), exit_code)
+    return exit_code
 
 
 if __name__ == "__main__":

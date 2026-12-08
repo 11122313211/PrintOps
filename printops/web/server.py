@@ -178,21 +178,23 @@ LOCAL_HOSTNAMES = {"127.0.0.1", "localhost", "::1"}
 # Static routes are whitelisted: the server must never expose source files,
 # docs, .git or runtime data. Non-API paths outside this set return 404.
 STATIC_FILES = {
-    "": "index.html", "/": "index.html", "/index.html": "index.html",
-    "/markdown.js": "markdown.js", "/workbench.js": "workbench.js", "/journey.js": "journey.js", "/workcard.js": "workcard.js",
+    "": "index.html",
+    "/": "index.html",
+    "/index.html": "index.html",
 }
 STATIC_CONTENT_TYPES = {
     "index.html": "text/html; charset=utf-8",
-    "workbench.js": "text/javascript; charset=utf-8",
-    "journey.js": "text/javascript; charset=utf-8",
-    "markdown.js": "text/javascript; charset=utf-8",
-    "workcard.js": "text/javascript; charset=utf-8",
 }
-# Controlled subdirectory allowlist for modular frontend assets under web/js/ and web/css/.
-STATIC_DIR_PREFIXES = ("/js/", "/css/")
+# Controlled subdirectory allowlist for Vite-compiled static assets under web/assets/.
+STATIC_DIR_PREFIXES = ("/assets/",)
 STATIC_SUFFIX_CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
 }
 
 
@@ -1078,7 +1080,11 @@ class PrintOpsHTTPServer(ThreadingHTTPServer):
 
     daemon_threads = True
     block_on_close = False
-    allow_reuse_address = True
+    # On POSIX, SO_REUSEADDR allows rapid restart over TIME_WAIT while still
+    # rejecting another active LISTENING socket. On Windows, SO_REUSEADDR
+    # silently double-binds an already listening port (causing an older server
+    # instance to hijack traffic instead of failing with EADDRINUSE / auto-port).
+    allow_reuse_address = sys.platform != "win32"
     request_queue_size = 32
 
     def __init__(self, server_address, RequestHandlerClass,
@@ -1087,6 +1093,11 @@ class PrintOpsHTTPServer(ThreadingHTTPServer):
         self._connection_slots = threading.BoundedSemaphore(self.max_connections)
         self.rejected_connections = 0
         super().__init__(server_address, RequestHandlerClass)
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def process_request(self, request, client_address) -> None:
         if not self._connection_slots.acquire(blocking=False):
@@ -1187,7 +1198,10 @@ def startup_checks(port: int | None = None) -> list[str]:
         try:
             probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
-                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                else:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((LOOPBACK_HOST, int(port)))
             finally:
                 probe.close()
@@ -1444,6 +1458,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     restore_signals = install_signal_handlers(httpd)
+    browser_timer: threading.Timer | None = None
     try:
         bound_port = httpd.server_address[1]
         url = f"http://localhost:{bound_port}"
@@ -1452,9 +1467,13 @@ def main(argv: list[str] | None = None) -> int:
         _safe_write_line(f"PrintOps order agent: {url}")
         _safe_write_line(f"本地访问令牌（curl 调试用 -H 'X-PrintOps-Token: ...'）：{ACCESS_TOKEN}")
         if args.open_browser:
-            threading.Timer(0.2, lambda: webbrowser.open(url)).start()
+            browser_timer = threading.Timer(0.2, lambda: webbrowser.open(url))
+            browser_timer.daemon = True
+            browser_timer.start()
         httpd.serve_forever(poll_interval=0.25)
     finally:
+        if browser_timer is not None:
+            browser_timer.cancel()
         restore_signals()
         if not httpd.wait_for_idle(SHUTDOWN_GRACE_SECONDS):
             LOGGER.warning("优雅关闭超时，仍有 %s 个请求在途", IN_FLIGHT.active())

@@ -53,7 +53,7 @@ python3 server.py --check
 python3 server.py
 ```
 
-Windows 可在项目目录直接双击 `start_windows.bat`（或运行 `start_windows.ps1`，macOS/Linux 用 `start_mac.sh`）：均统一调用 [桌面启动器](printops/desktop/launcher.py)，自动检测 Python 3.9+、冲突时顺延端口并自动拉起默认浏览器（Windows 下默认使用无黑框系统托盘常驻与单实例唤醒；加 `--no-tray` 或 `--check` 可走控制台模式）。若手动启动 `server.py`，再打开 [http://localhost:4174/](http://localhost:4174/)；健康检查为 [http://localhost:4174/api/health](http://localhost:4174/api/health)。**不要双击 `index.html` 或使用 `file://`**，页面需要本地 API。首次使用无需配置模型，可直接走规则模式。
+Windows 可在项目目录直接双击 [start.bat](start.bat)（CMD、PowerShell 均通用）：自动按 `PRINTOPS_PYTHON` → `.venv`/`venv` → 系统 Python 3.9+ 探测环境，并将全部参数（如 `--port`、`--data-dir`、`--no-browser`、`--no-tray`、`--foreground`、`--check`、`--version`）透传给 [统一启动器](printops/desktop/launcher.py)，实现无黑框转交 `pythonw.exe` 系统托盘常驻、端口冲突自动顺延、自动拉起默认浏览器与单实例唤醒（支持 `PRINTOPS_NO_TRAY=1` / `PRINTOPS_NO_BROWSER=1`）。macOS/Linux 直接运行 `python3 -m printops.desktop.launcher`（或手动运行 `python3 server.py` 后打开 [http://localhost:4174/](http://localhost:4174/)）；健康检查为 [http://localhost:4174/api/health](http://localhost:4174/api/health)。**不要双击 `index.html` 或使用 `file://`**，页面需要本地 API。首次使用无需配置模型，可直接走规则模式。
 
 终端会显示本地访问令牌，服务页面会自动携带。curl 调试需要 `X-PrintOps-Token` 请求头，健康检查除外。默认使用 `PRINTOPS_STORE=sqlite` 和 `PRINTOPS_MEMORY_PATH=data/agent.sqlite3`；`memory` 模式只适合临时演示或测试，进程退出即丢失。历史、归档和完整备份见 [存储契约](docs/STORAGE_CONTRACT.md)。
 

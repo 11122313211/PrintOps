@@ -1,0 +1,442 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   PrintOps 2.0 Design System — "Modern Print Atelier"
+   Three first-class themes driven purely by semantic CSS variables:
+     1. paper         (default warm paper & letterpress ink)
+     2. dark          (prepress darkroom proofing table)
+     3. high-contrast (WCAG AAA high-contrast accessibility)
+   Zero external fonts or CDN URLs (100% offline-first).
+   ========================================================================== */
+
+@theme {
+  /* Color tokens bound to CSS custom properties for live theme switching */
+  --color-canvas: var(--bg-canvas);
+  --color-sidebar: var(--bg-sidebar);
+  --color-stage: var(--bg-stage);
+  --color-order: var(--bg-order);
+  --color-card: var(--bg-card);
+  --color-subtle: var(--bg-subtle);
+
+  --color-ink-1: var(--ink-1);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+
+  --color-border-1: var(--border-1);
+  --color-border-2: var(--border-2);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+
+  --color-brass: var(--brass);
+  --color-brass-soft: var(--brass-soft);
+
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  /* Typography — local system stacks only */
+  --font-sans: "Avenir Next", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: Georgia, "Songti SC", "Noto Serif SC", "STSong", serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+
+  /* Shadows */
+  --shadow-card: var(--elevation-card);
+  --shadow-float: var(--elevation-float);
+}
+
+:root {
+  color-scheme: light;
+
+  /* Paper (Default) */
+  --bg-canvas: #efe7d8;
+  --bg-sidebar: #e7ddc9;
+  --bg-stage: #faf5ea;
+  --bg-order: #f4ecdc;
+  --bg-card: #fffdf8;
+  --bg-subtle: #f2e9d8;
+  --bg-user-bubble: #f4e2d8;
+  --bg-backdrop: rgba(34, 31, 27, 0.42);
+
+  --ink-1: #221f1b;
+  --ink-2: #4e473e;
+  --ink-3: #695f52;
+  --ink-on-accent: #fffdf8;
+
+  --border-1: #dfd3be;
+  --border-2: #b59f80;
+  --border-accent: #c98672;
+  --border-ok: #9eb9a9;
+  --border-warn: #d4ad72;
+  --border-brass: #c5a46d;
+
+  --accent: #a34a3e;
+  --accent-hover: #873a30;
+  --accent-soft: #f5e2da;
+
+  --brass: #8f6832;
+  --brass-soft: #f4e9d2;
+
+  --ok: #3c6856;
+  --ok-soft: #e3ede6;
+  --warn: #8e5b24;
+  --warn-soft: #f8ead5;
+  --danger: #a34a3e;
+  --danger-soft: #f7e1dc;
+  --info: #3f5d70;
+  --info-soft: #e5edf2;
+
+  --elevation-card: 0 1px 2px rgba(34, 31, 27, 0.06), 2px 2px 0 rgba(128, 98, 59, 0.08);
+  --elevation-float: 0 14px 34px rgba(45, 35, 24, 0.16);
+  --focus-ring: 0 0 0 3px rgba(163, 74, 62, 0.22);
+
+  --scrollbar-thumb: rgba(98, 89, 77, 0.28);
+  --scrollbar-thumb-hover: rgba(98, 89, 77, 0.52);
+
+  /* Layout metrics (updated dynamically by splitters) */
+  --sidebar-w: 240px;
+  --order-w: 348px;
+  --splitter-w: 6px;
+
+  /* Motion */
+  --duration-fast: 150ms;
+  --duration-base: 220ms;
+  --duration-slow: 300ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Blueprint / Canvas compatibility tokens */
+  --paper: var(--bg-canvas);
+  --paper-light: var(--bg-card);
+  --paper-raise: var(--bg-stage);
+  --paper-deep: var(--bg-subtle);
+  --bg-raised: var(--bg-subtle);
+  --ink: var(--ink-1);
+  --ink-soft: var(--ink-2);
+  --quiet: var(--ink-3);
+  --ink-faint: var(--ink-3);
+  --rule: var(--border-1);
+  --rule-light: var(--border-1);
+  --line-warm: var(--border-1);
+  --line-strong: var(--border-2);
+  --red: var(--accent);
+  --red-deep: var(--accent-hover);
+  --red-pale: var(--accent-soft);
+  --line-red: var(--border-accent);
+  --green: var(--ok);
+  --green-pale: var(--ok-soft);
+  --line-green: var(--border-ok);
+  --gold: var(--brass);
+  --gold-pale: var(--brass-soft);
+  --line-gold: var(--border-brass);
+  --warning: var(--warn);
+}
+
+/* Darkroom Proofing Theme */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-canvas: #151310;
+  --bg-sidebar: #1b1814;
+  --bg-stage: #201d18;
+  --bg-order: #1d1a16;
+  --bg-card: #28241f;
+  --bg-subtle: #302b25;
+  --bg-user-bubble: #3c2620;
+  --bg-backdrop: rgba(8, 7, 6, 0.65);
+
+  --ink-1: #f0e9dd;
+  --ink-2: #c0b6a6;
+  --ink-3: #928777;
+  --ink-on-accent: #181310;
+
+  --border-1: #332e27;
+  --border-2: #574e42;
+  --border-accent: #8f4d41;
+  --border-ok: #3a6650;
+  --border-warn: #7d5b2b;
+  --border-brass: #735c36;
+
+  --accent: #df7d6a;
+  --accent-hover: #ec9280;
+  --accent-soft: #3d241e;
+
+  --brass: #d8b070;
+  --brass-soft: #382e1e;
+
+  --ok: #69b38e;
+  --ok-soft: #1e3329;
+  --warn: #e5ae58;
+  --warn-soft: #3b2d1b;
+  --danger: #e56f62;
+  --danger-soft: #3e211e;
+  --info: #7aa9c7;
+  --info-soft: #1f2d38;
+
+  --elevation-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 245, 230, 0.03);
+  --elevation-float: 0 18px 44px rgba(0, 0, 0, 0.55);
+  --focus-ring: 0 0 0 3px rgba(223, 125, 106, 0.32);
+
+  --scrollbar-thumb: rgba(192, 182, 166, 0.24);
+  --scrollbar-thumb-hover: rgba(192, 182, 166, 0.45);
+}
+
+/* High-Contrast Accessibility Theme (WCAG AAA) */
+html[data-theme="high-contrast"] {
+  color-scheme: light;
+
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #ffffff;
+  --bg-stage: #ffffff;
+  --bg-order: #ffffff;
+  --bg-card: #ffffff;
+  --bg-subtle: #f2f2f2;
+  --bg-user-bubble: #000000;
+  --bg-backdrop: rgba(0, 0, 0, 0.65);
+
+  --ink-1: #000000;
+  --ink-2: #1a1a1a;
+  --ink-3: #333333;
+  --ink-on-accent: #ffffff;
+
+  --border-1: #4a4a4a;
+  --border-2: #000000;
+  --border-accent: #6f0f04;
+  --border-ok: #085a36;
+  --border-warn: #6b3c00;
+  --border-brass: #7a4d00;
+
+  --accent: #a01f10;
+  --accent-hover: #6f0f04;
+  --accent-soft: #ffe8e4;
+
+  --brass: #7a4d00;
+  --brass-soft: #fff8e1;
+
+  --ok: #085a36;
+  --ok-soft: #e8f2ec;
+  --warn: #6b3c00;
+  --warn-soft: #fff3cd;
+  --danger: #a01f10;
+  --danger-soft: #ffe8e4;
+  --info: #0b3a5c;
+  --info-soft: #e8f1f8;
+
+  --elevation-card: none;
+  --elevation-float: none;
+  --focus-ring: 0 0 0 3px rgba(160, 31, 16, 0.35);
+
+  --scrollbar-thumb: rgba(0, 0, 0, 0.5);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.8);
+}
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html, body, #root {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--ink-1);
+    background-color: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input, textarea, select {
+    font: inherit;
+    color: inherit;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  :is(button, a, input, textarea, select, summary, [tabindex], [role="button"], [role="separator"]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* Subtle warm scrollbar across desktop panels */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+}
+
+/* Tabular numbers utility for dimensions, quantities, prices, revisions */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* High-contrast user message inversion (WCAG AAA >= 7:1 across markdown elements) */
+html[data-theme="high-contrast"] .message.user .bubble {
+  color: #ffffff;
+  background: #000000;
+  border-color: #000000;
+}
+html[data-theme="high-contrast"] .message.user .bubble :is(h1, h2, h3, h4, p, li, strong, em, blockquote) {
+  color: #ffffff;
+}
+html[data-theme="high-contrast"] .message.user .bubble a {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+html[data-theme="high-contrast"] .message.user .bubble code {
+  color: #ffffff;
+  background: #1a1a1a;
+  border: 1px solid #ffffff;
+}
+html[data-theme="high-contrast"] .message.user .bubble pre {
+  color: #ffffff;
+  background: #000000;
+  border: 1px solid #ffffff;
+}
+html[data-theme="high-contrast"] .message.user .bubble pre code {
+  border: none;
+  background: transparent;
+}
+html[data-theme="high-contrast"] .message.user .bubble th,
+html[data-theme="high-contrast"] .message.user .bubble td {
+  color: #ffffff;
+  background: #000000;
+  border-color: #ffffff;
+}
+
+/* Resizing cursor locks */
+body.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+body.is-resizing-rows {
+  user-select: none;
+  cursor: ns-resize;
+}
+
+/* Native <dialog> top-layer polish */
+dialog::backdrop {
+  background: var(--bg-backdrop);
+  backdrop-filter: blur(2px);
+}
+html[data-theme="high-contrast"] dialog::backdrop {
+  backdrop-filter: none;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A4 Handoff Proof Sheet Print Layout */
+@media print {
+  @page {
+    size: A4;
+    margin: 15mm;
+    @bottom-left {
+      content: "PrintOps · 本地交接资料 · 尚未发送";
+      font-size: 8pt;
+      color: #444;
+    }
+    @bottom-right {
+      content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
+      font-size: 8pt;
+      color: #444;
+    }
+  }
+
+  html, body, #root, .app-shell, .workspace, .chat-section, #phase-review {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .sidebar,
+  .pane-splitter,
+  .order-section,
+  .chat-section > :not(#phase-review),
+  #phase-review > :not(#handoff-preview),
+  #review-checklist-section,
+  #mobile-back,
+  dialog,
+  .toast,
+  .workspace-backdrop,
+  .history-context-menu {
+    display: none !important;
+  }
+
+  #handoff-preview {
+    display: block !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+  }
+
+  #handoff-preview h1 { font-size: 18pt; color: #000; }
+  #handoff-preview h2 { font-size: 13pt; break-after: avoid; color: #000; }
+  #handoff-preview p,
+  #handoff-preview li,
+  #handoff-preview td,
+  #handoff-preview th {
+    font-size: 10pt;
+    line-height: 1.45;
+    color: #000;
+  }
+  #handoff-preview .handoff-section,
+  #handoff-preview tr {
+    break-inside: avoid;
+  }
+  #handoff-preview thead {
+    display: table-header-group;
+  }
+}

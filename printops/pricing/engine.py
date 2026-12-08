@@ -76,11 +76,23 @@ def _quantity(order: dict[str, Any]) -> Decimal | None:
         return None
 
 
+_PAPER_ALIASES = {
+    "双铜版纸": "铜版纸",
+    "双面铜版纸": "铜版纸",
+    "双铜纸": "铜版纸",
+    "双铜": "铜版纸",
+}
+
+
 def _paper(text: Any, card: dict[str, Any]) -> tuple[str, Decimal | None, dict[str, Any]] | None:
     text = str(text or "").strip()
     # Substring matching does not turn an unknown substrate or generic paper
     # preference into a calibrated material.
     compact = re.sub(r"\s+", "", text)
+    for alias, target in _PAPER_ALIASES.items():
+        if compact.endswith(alias) and target in card["materials"]:
+            compact = compact[: -len(alias)] + target
+            break
     for name in sorted(card["materials"], key=len, reverse=True):
         rate = card["materials"][name]
         if "perKg" in rate:

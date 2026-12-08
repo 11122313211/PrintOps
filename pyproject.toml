@@ -12,6 +12,7 @@ requires-python = ">=3.9"
 dependencies = []
 
 [project.scripts]
+printops = "printops.desktop.launcher:main"
 printops-server = "printops.web.server:main"
 printops-mcp = "printops.mcp.server:main"
 

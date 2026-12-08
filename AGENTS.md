@@ -8,7 +8,7 @@
 
 PrintOps 是面向非印刷专业用户的**本地优先印刷订单前置整理智能体**（`Python 3.9+` 纯标准库运行时）。任何变更都必须严守以下 6 条红线：
 
-1. **零第三方运行时依赖**：`printops/`、根目录入口垫片与 `scripts/` 只能使用 Python 标准库；前端 `web/` 为无构建原生 ESM + CSS。Node.js / Playwright 仅用于可选浏览器开发测试，不得成为启动产品的依赖。
+1. **零第三方运行时依赖**：`printops/`、根目录入口垫片与 `scripts/` 只能使用 Python 标准库；前端源码位于 `frontend/`（构建期使用 Vite 6 + React 19 + TypeScript + Tailwind CSS v4 编译输出纯静态产物至 `web/`），运行期与终端打包（`start.bat` / `server.py` / `PrintOps.exe`）100% 零 Node.js、零外部 CDN 与零第三方运行时依赖。Node.js / Vite / Playwright 仅用于开发构建与浏览器测试，不得成为启动产品的依赖。
 2. **确定性内核权威 & 人工确认门禁**：后端 `OrderStore` + CAS `revision` 是唯一权威状态源；模型和外部 MCP 客户端只能提出受限候选（默认低置信 `< 0.75` 阻断估价/交接），严禁绕过本地校验或静默跳过人工确认。
 3. **禁止伪造真实供应商或真实价格**：当前无真实供应商授权与 live 网络写操作，内置供应商模板保持 `verified=false`、`networkEnabled=false`；示例估算与公开挂牌参考价均不得改称为“供应商正式报价”或“实时市场价”。
 4. **禁止伪造真实语料或放宽发布门禁**：`tests/eval_cases_real.json` 只能存放经人工逐项核对的脱敏真实订单；真实语料不足 20 例时，`--release-gate` 必须按预期退出码 `1` 阻断（参考版走 `--release-gate --tier reference`）。
