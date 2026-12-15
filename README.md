@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · [English](README.en.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 ![Version](https://img.shields.io/badge/version-1.6.0--reference-blue)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 
@@ -199,6 +199,6 @@ v1.6.0 延续**参考版**层级发布（2026-11-27）：在 v1.5.0 全 18 类�
 
 ## 贡献与许可证
 
-欢迎 Issue 与 PR；提交前运行相关 Python/浏览器回归、开发评测与敏感扫描，发布时额外运行严格门槛并保存证据（操作手册见 [RELEASING](docs/RELEASING.md)，门槛判定见 [发布门槛与验收清单](docs/RELEASE_CHECKLIST.md)）。[MIT](LICENSE) © PrintOps contributors。
+欢迎 Issue 与 PR；提交前运行相关 Python/浏览器回归、开发评测与敏感扫描，发布时额外运行严格门槛并保存证据（操作手册见 [RELEASING](docs/RELEASING.md)，门槛判定见 [发布门槛与验收清单](docs/RELEASE_CHECKLIST.md)）。本项目采用 [GNU AGPL-3.0](LICENSE)（`AGPL-3.0-or-later`）开源协议 © PrintOps contributors：分发衍生版本或将修改后的版本作为网络服务对外提供时，均须按相同协议开放对应源代码。
 
 品类目录参考盛大印刷公开产品导航（[sd2000.com](https://www.sd2000.com/)）等公开信息，仅用于参数整理，不代表供应商实时价格、产能或交期。

@@ -33,7 +33,7 @@ PrintOps 面向 Windows 终端用户分发的官方二进制文件与安装包�
 | **Approvers** | `@11122313211` (Project Maintainer) | 在 SignPath 控制台核对 Git 提交哈希、CI 日志与产物校验和后，人工审批或通过受控发布策略批准签名请求。 |
 
 - **MFA Enforcement / 强制多因素认证**：所有拥有本 GitHub 仓库写权限及 SignPath 审批权限的维护者均已启用强多因素认证（MFA）。
-- **License & Distribution / 协议与免费分发**：PrintOps 采用 OSI 认证的 [MIT License](LICENSE)，源码完全公开，全部构建产物通过 GitHub Releases 免费向公众提供，无广告、无捆绑、无恶意行为。
+- **License & Distribution / 协议与免费分发**：PrintOps 采用 OSI 认证的 [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)，源码完全公开，全部构建产物通过 GitHub Releases 免费向公众提供，无广告、无捆绑、无恶意行为。
 
 ---
 

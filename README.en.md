@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · [English](README.en.md)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 ![Version](https://img.shields.io/badge/version-1.6.0--reference-blue)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 
@@ -199,6 +199,6 @@ v1.6.0 ships as the **reference tier** (2026-11-27): building on v1.5.0's 18 con
 
 ## Contributing and license
 
-Issues and PRs are welcome. Run relevant Python/browser regressions, development evaluation, and secret scanning before submission. Releases additionally require the strict gate and recorded evidence. [MIT](LICENSE) © PrintOps contributors.
+Issues and PRs are welcome. Run relevant Python/browser regressions, development evaluation, and secret scanning before submission. Releases additionally require the strict gate and recorded evidence. Licensed under the [GNU AGPL-3.0](LICENSE) (`AGPL-3.0-or-later`) © PrintOps contributors — derivative works that are distributed or made available to users over a network must release their corresponding source code under the same license.
 
 The category catalog references public navigation from Shengda Printing ([sd2000.com](https://www.sd2000.com/)) and other public material for parameter organization only, not real-time prices, capacity, or lead times.

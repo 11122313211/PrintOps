@@ -1,6 +1,7 @@
 {
   "name": "printops-frontend-and-checks",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "description": "Build-time frontend toolchain (Vite 6 + React 19 + TS + Tailwind v4) and browser checks. PrintOps runtime remains Python standard library only with zero Node dependency.",
   "scripts": {
     "dev": "vite",

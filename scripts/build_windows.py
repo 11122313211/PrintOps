@@ -237,7 +237,7 @@ VSVersionInfo(
             StringStruct('FileDescription', {file_description!r}),
             StringStruct('FileVersion', {version!r}),
             StringStruct('InternalName', {internal_name!r}),
-            StringStruct('LegalCopyright', 'MIT License - PrintOps Contributors'),
+            StringStruct('LegalCopyright', 'AGPL-3.0-or-later - PrintOps Contributors'),
             StringStruct('OriginalFilename', {original_filename!r}),
             StringStruct('ProductName', 'PrintOps'),
             StringStruct('ProductVersion', {version!r}),

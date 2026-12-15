@@ -8,6 +8,9 @@ version = "1.6.0"
 description = "Local-first, zero-dependency print order agent (Python standard library runtime)."
 readme = "README.md"
 license = { file = "LICENSE" }
+classifiers = [
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
+]
 requires-python = ">=3.9"
 dependencies = []
 
