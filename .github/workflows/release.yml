@@ -257,6 +257,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release-gate-and-package.outputs.release_tag }}
           VERSION: ${{ needs.release-gate-and-package.outputs.version }}
           WIN_SIGNED: ${{ needs.build-windows-exe.outputs.signed }}
@@ -285,6 +286,7 @@ jobs:
           - Verify archive integrity with \`sha256sum -c SHA256SUMS.txt\`.
           EOF
           gh release create "${RELEASE_TAG}" release-assets/* \
+            --repo "${{ github.repository }}" \
             --draft ${PRERELEASE_FLAG} \
             --title "PrintOps ${RELEASE_TAG}" \
             --notes-file release-notes.md

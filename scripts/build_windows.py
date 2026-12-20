@@ -279,7 +279,31 @@ def find_iscc() -> Path | None:
     return None
 
 
+def _verify_web_bundle() -> None:
+    """Verify compiled Vite frontend artifacts exist under web/ before PyInstaller bundles them."""
+    web_dir = ROOT / "web"
+    index_html = web_dir / "index.html"
+    if not index_html.is_file():
+        raise RuntimeError("缺少前端构建入口 web/index.html，请先运行 npm run build")
+    assets_dir = web_dir / "assets"
+    if not assets_dir.is_dir():
+        raise RuntimeError("缺少前端构建产物目录 web/assets/，请先运行 npm run build")
+    html_text = index_html.read_text(encoding="utf-8")
+    referenced = re.findall(r'''(?:src|href)=["'](/assets/[^"'?#]+)["']''', html_text)
+    if not referenced:
+        raise RuntimeError("web/index.html 未引用任何 /assets/ 前端构建产物，请检查 npm run build")
+    for rel_url in referenced:
+        target = web_dir / rel_url.lstrip("/")
+        if not target.is_file() or target.stat().st_size == 0:
+            raise RuntimeError(f"web/index.html 引用的前端资源缺失或为空：{target}")
+    for engine_name in ("markdown.js", "pdf_parser.js", "blueprint.js", "workcard.js"):
+        engine_path = assets_dir / "engines" / engine_name
+        if not engine_path.is_file() or engine_path.stat().st_size == 0:
+            raise RuntimeError(f"缺少前端纯引擎产物：{engine_path}")
+
+
 def build_pyinstaller_bundle(python_exe: str, version: str) -> Path:
+    _verify_web_bundle()
     if not ICON_PATH.is_file():
         generate_app_icon(ICON_PATH)
 
@@ -480,8 +504,13 @@ def run_smoke_tests(portable_zip: Path, expected_version: str) -> None:
             assert token_match, "index.html 未注入 window.__PRINTOPS_TOKEN__"
             token = token_match.group(1)
 
-            status, js_bytes = _http_request(base_url + "/js/main.js")
-            assert status == 200 and len(js_bytes) > 100, "静态资源 /js/main.js 加载失败"
+            script_assets = re.findall(r'''<script[^>]+src=["'](/assets/[^"'?#]+)["']''', html_text)
+            css_assets = re.findall(r'''<link[^>]+href=["'](/assets/[^"'?#]+\.css)["']''', html_text)
+            assert script_assets, "index.html 未包含 Vite /assets/*.js 入口脚本"
+            assert css_assets, "index.html 未包含 Vite /assets/*.css 样式表"
+            for asset_path in (script_assets[0], css_assets[0], "/assets/engines/blueprint.js"):
+                status, asset_bytes = _http_request(base_url + asset_path)
+                assert status == 200 and len(asset_bytes) > 100, f"静态资源 {asset_path} 加载失败 (status={status})"
 
             auth_headers = {"X-PrintOps-Token": token, "Content-Type": "application/json"}
             status, prod_bytes = _http_request(base_url + "/api/products", headers=auth_headers)
@@ -498,7 +527,7 @@ def run_smoke_tests(portable_zip: Path, expected_version: str) -> None:
 
             db_file = app_dir / "data" / "agent.sqlite3"
             assert db_file.is_file() and db_file.stat().st_size > 0, f"SQLite 未落盘至便携目录: {db_file}"
-            print("  [PASS] 2/4 真实 PrintOps.exe HTTP + ESM 静态资源 + 建单 + SQLite 落盘验证通过", flush=True)
+            print("  [PASS] 2/4 真实 PrintOps.exe HTTP + Vite 静态资源 + 建单 + SQLite 落盘验证通过", flush=True)
         finally:
             server_proc.terminate()
             try:
