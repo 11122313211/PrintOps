@@ -23,11 +23,11 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       release_tag: ${{ steps.meta.outputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
 
@@ -69,7 +69,7 @@ jobs:
           ls -lh dist-source/
 
       - name: Upload source/wheel artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: printops-${{ steps.meta.outputs.release_tag }}-source
           path: dist-source/
@@ -82,9 +82,9 @@ jobs:
     outputs:
       signed: ${{ steps.sign-state.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           architecture: "x64"
@@ -124,7 +124,7 @@ jobs:
       - name: Step 2a · Stage unsigned inner executables for SignPath
         if: steps.sign-state.outputs.signed == 'true'
         id: upload-unsigned-binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-unsigned-binaries
           path: |
@@ -173,7 +173,7 @@ jobs:
       - name: Step 4a · Stage unsigned Inno Setup installer for SignPath
         if: steps.sign-state.outputs.signed == 'true'
         id: upload-unsigned-installer
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-unsigned-installer
           path: dist/PrintOps-v${{ needs.release-gate-and-package.outputs.version }}-win64-setup.exe
@@ -218,7 +218,7 @@ jobs:
           Get-ChildItem dist-windows\
 
       - name: Upload Windows executable artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-win64
           path: dist-windows/
@@ -230,13 +230,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Download source/wheel artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-source
           path: release-assets/
 
       - name: Download Windows executable artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-win64
           path: release-assets/
@@ -248,7 +248,7 @@ jobs:
           cat release-assets/SHA256SUMS.txt
 
       - name: Upload combined release bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: printops-${{ needs.release-gate-and-package.outputs.release_tag }}-all
           path: release-assets/
